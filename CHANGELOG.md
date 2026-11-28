@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Document the operator-guided legacy quota migration procedure and exercise resumable adoption, quota exhaustion, resizing and unchanged file contents in the shared database contract.
 - Add bounded owner-scoped discovery of referenced legacy quota adoption candidates without changing storage or accounting.
 - Add explicit adoption of verified, retained, referenced legacy media into logical quota accounting with atomic admission and no fabricated upload intent.
 - Add explicit journaling of independently verified historical quota reservations without changing owner counters.
