@@ -52,7 +52,7 @@ jobs:
           path: site
       - name: Deploy current manual
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Explain publication status
         run: |
           echo "Deployed the current `main` manual. This is a moving development site, not a frozen release tag." >> "$GITHUB_STEP_SUMMARY"
