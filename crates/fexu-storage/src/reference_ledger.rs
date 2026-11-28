@@ -2977,10 +2977,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(page, migration[..1]);
-        assert!(ledger
-            .adopt_legacy_quota(&storage, page[0])
-            .await
-            .unwrap());
+        assert!(ledger.adopt_legacy_quota(&storage, page[0]).await.unwrap());
         let reopened = ReferenceLedger::new(db.clone());
         let page = reopened
             .legacy_quota_candidates(migration_owner, None, 1)
