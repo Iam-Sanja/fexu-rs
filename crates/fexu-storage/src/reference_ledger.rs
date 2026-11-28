@@ -2949,6 +2949,88 @@ mod tests {
                 .unwrap(),
             candidates[1..]
         );
+        // Exercise a complete per-owner migration with a restart and retry.
+        let migration_owner = Uuid::new_v4();
+        ledger
+            .configure_owner_quota(migration_owner, 1, 3)
+            .await
+            .unwrap();
+        let mut migration = Vec::new();
+        for _ in 0..2 {
+            let file = storage
+                .save(migration_owner, "old.txt", b"abc")
+                .await
+                .unwrap();
+            let media = MediaRef {
+                owner: migration_owner,
+                id: file.id,
+            };
+            ledger.register(media).await.unwrap();
+            let tx = db.begin().await.unwrap();
+            ReferenceLedger::attach(&tx, media).await.unwrap();
+            tx.commit().await.unwrap();
+            migration.push(media);
+        }
+        migration.sort_by_key(|media| media.id);
+        let page = ledger
+            .legacy_quota_candidates(migration_owner, None, 1)
+            .await
+            .unwrap();
+        assert_eq!(page, migration[..1]);
+        assert!(ledger
+            .adopt_legacy_quota(&storage, page[0])
+            .await
+            .unwrap());
+        let reopened = ReferenceLedger::new(db.clone());
+        let page = reopened
+            .legacy_quota_candidates(migration_owner, None, 1)
+            .await
+            .unwrap();
+        assert_eq!(page, migration[1..]);
+        assert_eq!(
+            reopened.adopt_legacy_quota(&storage, page[0]).await,
+            Err(StorageError::QuotaExceeded)
+        );
+        let audit = reopened
+            .audit_owner_quota(migration_owner)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(audit.counters_match_journal());
+        assert_eq!(audit.legacy_references, 1);
+        assert_eq!(audit.quota.reserved_files, 1);
+        assert_eq!(audit.quota.reserved_bytes, 3);
+        assert!(reopened
+            .resize_owner_quota(migration_owner, 2, 6)
+            .await
+            .unwrap());
+        assert!(reopened
+            .adopt_legacy_quota(&storage, page[0])
+            .await
+            .unwrap());
+        assert!(!ledger
+            .adopt_legacy_quota(&storage, migration[0])
+            .await
+            .unwrap());
+        let audit = ledger
+            .audit_owner_quota(migration_owner)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(audit.counters_match_journal());
+        assert_eq!(audit.legacy_references, 0);
+        assert_eq!(audit.unjournaled_uploads, 0);
+        assert_eq!(audit.quota.reserved_files, 2);
+        assert_eq!(audit.quota.reserved_bytes, 6);
+        assert!(ledger
+            .legacy_quota_candidates(migration_owner, None, 1)
+            .await
+            .unwrap()
+            .is_empty());
+        for media in migration {
+            let (_, bytes) = storage.read(media.owner, media.id).await.unwrap();
+            assert_eq!(bytes.as_slice(), b"abc");
+        }
         let zero = Uuid::new_v4();
         ledger.configure_owner_quota(zero, 0, 0).await.unwrap();
         assert_eq!(
