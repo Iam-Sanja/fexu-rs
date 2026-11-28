@@ -1492,11 +1492,17 @@ impl ReferenceLedger {
         let (predicate, values) = match (backend, after) {
             (DatabaseBackend::Sqlite, None) => (
                 "r.owner = ? ORDER BY r.file_id LIMIT ?",
-                vec![Value::from(owner.to_string()), Value::from(i64::from(limit))],
+                vec![
+                    Value::from(owner.to_string()),
+                    Value::from(i64::from(limit)),
+                ],
             ),
             (DatabaseBackend::Postgres, None) => (
                 "r.owner = $1 ORDER BY r.file_id LIMIT $2",
-                vec![Value::from(owner.to_string()), Value::from(i64::from(limit))],
+                vec![
+                    Value::from(owner.to_string()),
+                    Value::from(i64::from(limit)),
+                ],
             ),
             (DatabaseBackend::Sqlite, Some(cursor)) => (
                 "r.owner = ? AND r.file_id > ? ORDER BY r.file_id LIMIT ?",
