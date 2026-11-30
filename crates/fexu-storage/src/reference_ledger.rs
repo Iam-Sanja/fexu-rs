@@ -3042,20 +3042,28 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[tokio::test]
-    async fn sqlite_local_storage_offline_restore_contract() {
-        use crate::{LocalStorage, Storage};
+    // Copy only regular files and directories in a quiescent test namespace.
+    fn copy_fixture(src: &std::path::Path, dst: &std::path::Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for entry in std::fs::read_dir(src).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            let target = dst.join(entry.file_name());
+            if kind.is_dir() {
+                copy_fixture(&entry.path(), &target);
+            } else {
+                assert!(kind.is_file());
+                std::fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
 
-        let root = std::env::temp_dir().join(format!("fexu-restore-{}", Uuid::new_v4()));
-        let original = root.join("original");
-        let restored = root.join("restored");
-        let storage = LocalStorage::open(original.join("media"), 64, &["text/plain"]).unwrap();
-        let db_path = original.join("ledger.sqlite3");
-        let url = format!(
-            "sqlite://{}?mode=rwc",
-            db_path.to_string_lossy().replace('\\', "/")
-        );
-        let db = fexu_db::connect(&url).await.unwrap();
+    async fn seed_restore_fixture(
+        db: &DatabaseConnection,
+        storage: &crate::LocalStorage,
+    ) -> (uuid::Uuid, MediaRef, MediaRef, OwnerQuotaAudit) {
+        use crate::Storage;
+
         let ledger = ReferenceLedger::new(db.clone());
         ledger.initialize().await.unwrap();
         let owner = Uuid::new_v4();
@@ -3066,9 +3074,9 @@ mod tests {
         let tx = db.begin().await.unwrap();
         ReferenceLedger::attach(&tx, live).await.unwrap();
         tx.commit().await.unwrap();
-        assert!(ledger.adopt_legacy_quota(&storage, live).await.unwrap());
+        assert!(ledger.adopt_legacy_quota(storage, live).await.unwrap());
         let discarded = ledger
-            .stage_reserved(&storage, owner, "gone.txt", b"gone", i64::MAX)
+            .stage_reserved(storage, owner, "gone.txt", b"gone", i64::MAX)
             .await
             .unwrap();
         let discarded = MediaRef {
@@ -3077,7 +3085,7 @@ mod tests {
         };
         ledger.abandon_upload(discarded).await.unwrap();
         assert!(ledger
-            .cleanup_and_release_local_quota(&storage, discarded)
+            .cleanup_and_release_local_quota(storage, discarded)
             .await
             .unwrap());
         let before = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
@@ -3085,36 +3093,20 @@ mod tests {
         assert_eq!(before.quota.reserved_files, 1);
         assert_eq!(before.quota.reserved_bytes, 4);
         assert_eq!(before.released_files, 1);
-        drop(ledger);
-        db.close().await.unwrap();
-        drop(storage);
+        (owner, live, discarded, before)
+    }
 
-        // Only copy a closed, quiescent database and the entire test namespace.
-        // Include hidden files and permanent writer fences, not just live data.
-        fn copy_fixture(src: &std::path::Path, dst: &std::path::Path) {
-            std::fs::create_dir_all(dst).unwrap();
-            for entry in std::fs::read_dir(src).unwrap() {
-                let entry = entry.unwrap();
-                let kind = entry.file_type().unwrap();
-                let target = dst.join(entry.file_name());
-                if kind.is_dir() {
-                    copy_fixture(&entry.path(), &target);
-                } else {
-                    assert!(kind.is_file());
-                    std::fs::copy(entry.path(), target).unwrap();
-                }
-            }
-        }
-        copy_fixture(&original, &restored);
-        std::fs::remove_dir_all(&original).unwrap();
-        let restored_path = restored.join("ledger.sqlite3");
-        let url = format!(
-            "sqlite://{}?mode=rw",
-            restored_path.to_string_lossy().replace('\\', "/")
-        );
-        let db = fexu_db::connect(&url).await.unwrap();
+    async fn verify_restore_fixture(
+        db: &DatabaseConnection,
+        storage: &crate::LocalStorage,
+        owner: uuid::Uuid,
+        live: MediaRef,
+        discarded: MediaRef,
+        before: OwnerQuotaAudit,
+    ) {
+        use crate::Storage;
+
         let ledger = ReferenceLedger::new(db.clone());
-        let storage = LocalStorage::open(restored.join("media"), 64, &["text/plain"]).unwrap();
         let after = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
         assert!(after.counters_match_journal());
         assert_eq!(after.quota.reserved_files, before.quota.reserved_files);
@@ -3141,20 +3133,103 @@ mod tests {
             .await
             .is_err());
         assert!(!ledger
-            .cleanup_and_release_local_quota(&storage, discarded)
+            .cleanup_and_release_local_quota(storage, discarded)
             .await
             .unwrap());
         assert_eq!(
-            ledger.cleanup_abandoned(&storage, live).await.unwrap(),
+            ledger.cleanup_abandoned(storage, live).await.unwrap(),
             AbandonedCleanup::Referenced
         );
         let after = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
         assert!(after.counters_match_journal());
         assert_eq!(after.quota.reserved_files, 1);
         assert_eq!(after.quota.reserved_bytes, 4);
-        drop(ledger);
+    }
+
+    #[tokio::test]
+    async fn sqlite_local_storage_offline_restore_contract() {
+        use crate::LocalStorage;
+
+        let root = std::env::temp_dir().join(format!("fexu-restore-{}", Uuid::new_v4()));
+        let original = root.join("original");
+        let restored = root.join("restored");
+        let storage = LocalStorage::open(original.join("media"), 64, &["text/plain"]).unwrap();
+        let db_path = original.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let (owner, live, discarded, before) = seed_restore_fixture(&db, &storage).await;
         db.close().await.unwrap();
         drop(storage);
+        copy_fixture(&original, &restored);
+        std::fs::remove_dir_all(&original).unwrap();
+        let restored_path = restored.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rw",
+            restored_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let storage = LocalStorage::open(restored.join("media"), 64, &["text/plain"]).unwrap();
+        verify_restore_fixture(&db, &storage, owner, live, discarded, before).await;
+        db.close().await.unwrap();
+        drop(storage);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL, pg_dump and pg_restore"]
+    async fn postgres_local_storage_offline_restore_contract() {
+        use crate::LocalStorage;
+        use std::process::Command;
+
+        let admin = std::env::var("DATABASE_URL").unwrap();
+        let source = fexu_db::DisposablePostgres::create(&admin).await.unwrap();
+        let target = fexu_db::DisposablePostgres::create(&admin).await.unwrap();
+        let root = std::env::temp_dir().join(format!("fexu-pg-restore-{}", Uuid::new_v4()));
+        let original = root.join("original");
+        let restored = root.join("restored");
+        let dump = root.join("ledger.dump");
+        let storage = LocalStorage::open(&original, 64, &["text/plain"]).unwrap();
+        let db = fexu_db::connect(source.url()).await.unwrap();
+        let (owner, live, discarded, before) = seed_restore_fixture(&db, &storage).await;
+        db.close().await.unwrap();
+        drop(storage);
+
+        // Both database names are generated by DisposablePostgres. Never
+        // restore into the administrator database or a running application.
+        let dumped = Command::new("pg_dump")
+            .args(["--no-password", "--format=custom", "--dbname", source.url()])
+            .arg("--file")
+            .arg(&dump)
+            .status()
+            .unwrap();
+        assert!(dumped.success(), "pg_dump failed");
+        copy_fixture(&original, &restored);
+        let recovered = Command::new("pg_restore")
+            .args([
+                "--no-password",
+                "--single-transaction",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-privileges",
+                "--dbname",
+                target.url(),
+            ])
+            .arg(&dump)
+            .status()
+            .unwrap();
+        assert!(recovered.success(), "pg_restore failed");
+        source.drop_database().await.unwrap();
+        std::fs::remove_dir_all(&original).unwrap();
+
+        let db = fexu_db::connect(target.url()).await.unwrap();
+        let storage = LocalStorage::open(restored, 64, &["text/plain"]).unwrap();
+        verify_restore_fixture(&db, &storage, owner, live, discarded, before).await;
+        db.close().await.unwrap();
+        drop(storage);
+        target.drop_database().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 
