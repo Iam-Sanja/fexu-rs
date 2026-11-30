@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise offline SQLite and current S3 object-envelope recovery in separate disposable TLS MinIO buckets, including permanent discard markers and once-only quota release.
 - Extend the offline media recovery fixture to disposable PostgreSQL databases using real pg_dump and transactional pg_restore, with mandatory PostgreSQL CI execution.
 - Exercise offline SQLite and local media namespace restoration, including live data, retired IDs, permanent writer fences and once-only quota release.
 - Document the operator-guided legacy quota migration procedure and exercise resumable adoption, quota exhaustion, resizing and unchanged file contents in the shared database contract.
