@@ -3241,7 +3241,8 @@ mod tests {
 
         let root =
             std::path::PathBuf::from(std::env::var_os("FEXU_TEST_LOCAL_CRASH_ROOT").unwrap());
-        let owner = Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_OWNER").unwrap()).unwrap();
+        let owner =
+            Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_OWNER").unwrap()).unwrap();
         let id = Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_ID").unwrap()).unwrap();
         let storage = LocalStorage::open(root, 64, &["text/plain"]).unwrap();
         storage
@@ -3280,7 +3281,10 @@ mod tests {
             owner: Uuid::new_v4(),
             id: Uuid::new_v4(),
         };
-        ledger.configure_owner_quota(media.owner, 1, 4).await.unwrap();
+        ledger
+            .configure_owner_quota(media.owner, 1, 4)
+            .await
+            .unwrap();
         let intent = UploadIntent::new("note.txt", b"data", i64::MAX).unwrap();
         ledger.begin_upload(media, &intent).await.unwrap();
         let ready = root.join("ready");
@@ -3357,7 +3361,11 @@ mod tests {
             .save_reserved(media, "note.txt", b"late", i64::MAX)
             .await
             .is_err());
-        let audit = ledger.audit_owner_quota(media.owner).await.unwrap().unwrap();
+        let audit = ledger
+            .audit_owner_quota(media.owner)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(audit.counters_match_journal());
         assert_eq!(audit.quota.reserved_files, 0);
         assert_eq!(audit.quota.reserved_bytes, 0);
