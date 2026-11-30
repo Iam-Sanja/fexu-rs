@@ -632,10 +632,7 @@ mod tests {
                 );
                 assert_eq!(storage.read(owner, id).await.unwrap().1, b"data");
                 reopened.abandon_upload(media).await.unwrap();
-                assert!(reopened
-                    .fence_abandoned_s3(&storage, media)
-                    .await
-                    .unwrap());
+                assert!(reopened.fence_abandoned_s3(&storage, media).await.unwrap());
             }
             reopened
                 .cleanup_abandoned_page(&storage, None, 10)
