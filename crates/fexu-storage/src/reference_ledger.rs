@@ -3043,6 +3043,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sqlite_local_storage_offline_restore_contract() {
+        use crate::{LocalStorage, Storage};
+
+        let root = std::env::temp_dir().join(format!("fexu-restore-{}", Uuid::new_v4()));
+        let original = root.join("original");
+        let restored = root.join("restored");
+        let storage = LocalStorage::open(original.join("media"), 64, &["text/plain"]).unwrap();
+        let db_path = original.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = ReferenceLedger::new(db.clone());
+        ledger.initialize().await.unwrap();
+        let owner = Uuid::new_v4();
+        ledger.configure_owner_quota(owner, 2, 8).await.unwrap();
+        let live = storage.save(owner, "live.txt", b"live").await.unwrap();
+        let live = MediaRef { owner, id: live.id };
+        ledger.register(live).await.unwrap();
+        let tx = db.begin().await.unwrap();
+        ReferenceLedger::attach(&tx, live).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(ledger.adopt_legacy_quota(&storage, live).await.unwrap());
+        let discarded = ledger
+            .stage_reserved(&storage, owner, "gone.txt", b"gone", i64::MAX)
+            .await
+            .unwrap();
+        let discarded = MediaRef {
+            owner,
+            id: discarded.id,
+        };
+        ledger.abandon_upload(discarded).await.unwrap();
+        assert!(ledger
+            .cleanup_and_release_local_quota(&storage, discarded)
+            .await
+            .unwrap());
+        let before = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
+        assert!(before.counters_match_journal());
+        assert_eq!(before.quota.reserved_files, 1);
+        assert_eq!(before.quota.reserved_bytes, 4);
+        assert_eq!(before.released_files, 1);
+        drop(ledger);
+        db.close().await.unwrap();
+        drop(storage);
+
+        // Only copy a closed, quiescent database and the entire test namespace.
+        // Include hidden files and permanent writer fences, not just live data.
+        fn copy_fixture(src: &std::path::Path, dst: &std::path::Path) {
+            std::fs::create_dir_all(dst).unwrap();
+            for entry in std::fs::read_dir(src).unwrap() {
+                let entry = entry.unwrap();
+                let kind = entry.file_type().unwrap();
+                let target = dst.join(entry.file_name());
+                if kind.is_dir() {
+                    copy_fixture(&entry.path(), &target);
+                } else {
+                    assert!(kind.is_file());
+                    std::fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+        copy_fixture(&original, &restored);
+        std::fs::remove_dir_all(&original).unwrap();
+        let restored_path = restored.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rw",
+            restored_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = ReferenceLedger::new(db.clone());
+        let storage = LocalStorage::open(restored.join("media"), 64, &["text/plain"]).unwrap();
+        let after = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
+        assert!(after.counters_match_journal());
+        assert_eq!(after.quota.reserved_files, before.quota.reserved_files);
+        assert_eq!(after.quota.reserved_bytes, before.quota.reserved_bytes);
+        assert_eq!(after.released_files, before.released_files);
+        assert_eq!(
+            ledger.upload_state(live).await.unwrap(),
+            Some(UploadState::Committed)
+        );
+        assert_eq!(
+            ledger.upload_state(discarded).await.unwrap(),
+            Some(UploadState::Abandoned)
+        );
+        assert!(ledger.cleanup_receipt(discarded).await.unwrap().is_some());
+        assert_eq!(storage.read(owner, live.id).await.unwrap().1, b"live");
+        assert!(storage.read(owner, discarded.id).await.is_err());
+        let slot = storage
+            .root()
+            .join(owner.to_string())
+            .join(format!("{}.write-lock", discarded.id));
+        assert_eq!(std::fs::read(slot).unwrap(), b"FXL1");
+        assert!(storage
+            .save_reserved(discarded, "gone.txt", b"late", i64::MAX)
+            .await
+            .is_err());
+        assert!(!ledger
+            .cleanup_and_release_local_quota(&storage, discarded)
+            .await
+            .unwrap());
+        assert_eq!(
+            ledger.cleanup_abandoned(&storage, live).await.unwrap(),
+            AbandonedCleanup::Referenced
+        );
+        let after = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
+        assert!(after.counters_match_journal());
+        assert_eq!(after.quota.reserved_files, 1);
+        assert_eq!(after.quota.reserved_bytes, 4);
+        drop(ledger);
+        db.close().await.unwrap();
+        drop(storage);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
     async fn sqlite_reserved_upload_contract() {
         let db = fexu_db::connect("sqlite::memory:").await.unwrap();
         reserved_contract(&db).await;
