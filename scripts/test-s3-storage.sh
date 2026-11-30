@@ -41,6 +41,15 @@ aws --endpoint-url "$FEXU_TEST_S3_ENDPOINT" s3api create-bucket --bucket fexu-te
 aws --endpoint-url "$FEXU_TEST_S3_ENDPOINT" s3api create-bucket --bucket fexu-test-restore >/dev/null
 cargo test --locked -p fexu-storage --features s3-storage --lib
 cargo test --locked -p fexu-storage --features s3-storage --lib s3_cleanup_ -- --ignored --test-threads=1
+# Required in CI; local S3-only runs may omit the separate database fixture.
+if [[ -n "${FEXU_TEST_S3_POSTGRES_URL:-}" ]]; then
+  output="$(DATABASE_URL="$FEXU_TEST_S3_POSTGRES_URL" cargo test --locked -p fexu-storage --features s3-storage --lib postgres_s3_offline_restore_contract -- --ignored --test-threads=1 2>&1)" || { printf '%s\n' "$output"; exit 1; }
+  printf '%s\n' "$output"
+  grep -Eq 'test result: ok\. 1 passed' <<<"$output"
+elif [[ "${CI:-}" == "true" ]]; then
+  echo "Missing required PostgreSQL S3 recovery fixture" >&2
+  exit 1
+fi
 cargo test --locked -p fexu-storage --features s3-storage --test s3_contract -- --ignored --test-threads=1 --skip s3_restart_contract
 
 # Preserve the same disposable container and its data across a real restart.

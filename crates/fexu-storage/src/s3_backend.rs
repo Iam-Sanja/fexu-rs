@@ -524,20 +524,10 @@ mod tests {
         .unwrap()
     }
 
-    #[tokio::test]
-    #[ignore = "requires isolated TLS S3 source and restore buckets"]
-    async fn s3_cleanup_offline_restore_contract() {
-        let source = recovery_fixture();
-        let target = recovery_bucket("fexu-test-restore");
-        let root = std::env::temp_dir().join(format!("fexu-s3-restore-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let source_path = root.join("source.sqlite3");
-        let target_path = root.join("restored.sqlite3");
-        let url = format!(
-            "sqlite://{}?mode=rwc",
-            source_path.to_string_lossy().replace('\\', "/")
-        );
-        let db = fexu_db::connect(&url).await.unwrap();
+    async fn seed_s3_restore(
+        db: &fexu_db::driver::DatabaseConnection,
+        source: &S3Storage,
+    ) -> (crate::MediaRef, crate::MediaRef) {
         let ledger = crate::ReferenceLedger::new(db.clone());
         ledger.initialize().await.unwrap();
         let owner = Uuid::new_v4();
@@ -549,24 +539,28 @@ mod tests {
         let tx = db.begin().await.unwrap();
         crate::ReferenceLedger::attach(&tx, live).await.unwrap();
         tx.commit().await.unwrap();
-        assert!(ledger.adopt_legacy_quota(&source, live).await.unwrap());
+        assert!(ledger.adopt_legacy_quota(source, live).await.unwrap());
         let file = ledger
-            .stage_reserved(&source, owner, "gone.txt", b"gone", now() + 300)
+            .stage_reserved(source, owner, "gone.txt", b"gone", now() + 300)
             .await
             .unwrap();
         let discarded = crate::MediaRef { owner, id: file.id };
         ledger.abandon_upload(discarded).await.unwrap();
-        assert!(ledger.fence_abandoned_s3(&source, discarded).await.unwrap());
+        assert!(ledger.fence_abandoned_s3(source, discarded).await.unwrap());
         assert!(ledger
-            .release_fenced_s3_quota(&source, discarded)
+            .release_fenced_s3_quota(source, discarded)
             .await
             .unwrap());
-        drop(ledger);
-        db.close().await.unwrap();
+        (live, discarded)
+    }
 
-        // Offline fixture: copy the closed database and exact current object
-        // envelopes, including the permanent fence, into an isolated bucket.
-        std::fs::copy(&source_path, &target_path).unwrap();
+    async fn copy_s3_restore(
+        source: &S3Storage,
+        target: &S3Storage,
+        live: crate::MediaRef,
+        discarded: crate::MediaRef,
+    ) {
+        let owner = live.owner;
         for media in [live, discarded] {
             let (body, _) = source.load_raw(owner, media.id).await.unwrap();
             target
@@ -584,12 +578,15 @@ mod tests {
                 .await
                 .unwrap();
         }
-        std::fs::remove_file(source_path).unwrap();
-        let url = format!(
-            "sqlite://{}?mode=rw",
-            target_path.to_string_lossy().replace('\\', "/")
-        );
-        let db = fexu_db::connect(&url).await.unwrap();
+    }
+
+    async fn verify_s3_restore(
+        db: &fexu_db::driver::DatabaseConnection,
+        target: &S3Storage,
+        live: crate::MediaRef,
+        discarded: crate::MediaRef,
+    ) {
+        let owner = live.owner;
         let ledger = crate::ReferenceLedger::new(db.clone());
         let audit = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
         assert!(audit.counters_match_journal());
@@ -620,19 +617,98 @@ mod tests {
             .await
             .is_err());
         assert!(!ledger
-            .release_fenced_s3_quota(&target, discarded)
+            .release_fenced_s3_quota(target, discarded)
             .await
             .unwrap());
         assert_eq!(
-            ledger.cleanup_abandoned(&target, live).await.unwrap(),
+            ledger.cleanup_abandoned(target, live).await.unwrap(),
             crate::AbandonedCleanup::Referenced
         );
         let audit = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
         assert!(audit.counters_match_journal());
         assert_eq!(audit.quota.reserved_files, 1);
         assert_eq!(audit.quota.reserved_bytes, 4);
-        drop(ledger);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated TLS S3 source and restore buckets"]
+    async fn s3_cleanup_offline_restore_contract() {
+        let source = recovery_fixture();
+        let target = recovery_bucket("fexu-test-restore");
+        let root = std::env::temp_dir().join(format!("fexu-s3-restore-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let source_path = root.join("source.sqlite3");
+        let target_path = root.join("restored.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            source_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let (live, discarded) = seed_s3_restore(&db, &source).await;
         db.close().await.unwrap();
+        std::fs::copy(&source_path, &target_path).unwrap();
+        copy_s3_restore(&source, &target, live, discarded).await;
+        std::fs::remove_file(source_path).unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rw",
+            target_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        verify_s3_restore(&db, &target, live, discarded).await;
+        db.close().await.unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated TLS S3 and disposable PostgreSQL fixtures"]
+    async fn postgres_s3_offline_restore_contract() {
+        use std::process::Command;
+
+        let source = recovery_fixture();
+        let target = recovery_bucket("fexu-test-restore");
+        let admin = std::env::var("DATABASE_URL").unwrap();
+        let source_db = fexu_db::DisposablePostgres::create(&admin).await.unwrap();
+        let target_db = fexu_db::DisposablePostgres::create(&admin).await.unwrap();
+        let root = std::env::temp_dir().join(format!("fexu-pg-s3-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let dump = root.join("ledger.dump");
+        let db = fexu_db::connect(source_db.url()).await.unwrap();
+        let (live, discarded) = seed_s3_restore(&db, &source).await;
+        db.close().await.unwrap();
+
+        let dumped = Command::new("pg_dump")
+            .args([
+                "--no-password",
+                "--format=custom",
+                "--dbname",
+                source_db.url(),
+            ])
+            .arg("--file")
+            .arg(&dump)
+            .status()
+            .unwrap();
+        assert!(dumped.success(), "pg_dump failed");
+        let recovered = Command::new("pg_restore")
+            .args([
+                "--no-password",
+                "--single-transaction",
+                "--exit-on-error",
+                "--no-owner",
+                "--no-privileges",
+                "--dbname",
+                target_db.url(),
+            ])
+            .arg(&dump)
+            .status()
+            .unwrap();
+        assert!(recovered.success(), "pg_restore failed");
+        copy_s3_restore(&source, &target, live, discarded).await;
+        source_db.drop_database().await.unwrap();
+
+        let db = fexu_db::connect(target_db.url()).await.unwrap();
+        verify_s3_restore(&db, &target, live, discarded).await;
+        db.close().await.unwrap();
+        target_db.drop_database().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 
