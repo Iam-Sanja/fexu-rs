@@ -3252,8 +3252,7 @@ mod tests {
         panic!("child unexpectedly returned from crash barrier");
     }
 
-    #[tokio::test]
-    async fn sqlite_local_writer_process_crash_contract() {
+    async fn local_writer_process_crash_contract(url: &str, root: &std::path::Path) {
         use crate::{LocalStorage, Storage};
         use std::process::{Child, Command, Stdio};
         use std::time::{Duration, Instant};
@@ -3267,14 +3266,8 @@ mod tests {
             }
         }
 
-        let root = std::env::temp_dir().join(format!("fexu-crash-{}", Uuid::new_v4()));
         let storage = LocalStorage::open(root.join("media"), 64, &["text/plain"]).unwrap();
-        let db_path = root.join("ledger.sqlite3");
-        let url = format!(
-            "sqlite://{}?mode=rwc",
-            db_path.to_string_lossy().replace('\\', "/")
-        );
-        let db = fexu_db::connect(&url).await.unwrap();
+        let db = fexu_db::connect(url).await.unwrap();
         let ledger = ReferenceLedger::new(db.clone());
         ledger.initialize().await.unwrap();
         let media = MediaRef {
@@ -3332,7 +3325,7 @@ mod tests {
 
         // The child was killed without running its PendingFiles destructors.
         // Offline settlement is now established for this isolated fixture.
-        let db = fexu_db::connect(&url).await.unwrap();
+        let db = fexu_db::connect(url).await.unwrap();
         let ledger = ReferenceLedger::new(db.clone());
         assert_eq!(
             ledger.upload_state(media).await.unwrap(),
@@ -3372,6 +3365,29 @@ mod tests {
         assert_eq!(audit.released_files, 1);
         drop(ledger);
         db.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn sqlite_local_writer_process_crash_contract() {
+        let root = std::env::temp_dir().join(format!("fexu-crash-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        local_writer_process_crash_contract(&url, &root).await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn postgres_local_writer_process_crash_contract() {
+        let url = std::env::var("DATABASE_URL").unwrap();
+        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+        let root = std::env::temp_dir().join(format!("fexu-pg-crash-{}", Uuid::new_v4()));
+        local_writer_process_crash_contract(fixture.url(), &root).await;
+        fixture.drop_database().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 
