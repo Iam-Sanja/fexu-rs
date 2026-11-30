@@ -3233,6 +3233,148 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    // Run only as the explicitly selected child of the crash contract.
+    #[tokio::test]
+    #[ignore = "subprocess fixture only"]
+    async fn local_crash_writer_child() {
+        use crate::{LocalStorage, Storage};
+
+        let root =
+            std::path::PathBuf::from(std::env::var_os("FEXU_TEST_LOCAL_CRASH_ROOT").unwrap());
+        let owner =
+            Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_OWNER").unwrap()).unwrap();
+        let id = Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_ID").unwrap()).unwrap();
+        let storage = LocalStorage::open(root, 64, &["text/plain"]).unwrap();
+        storage
+            .save_reserved(MediaRef { owner, id }, "note.txt", b"data", i64::MAX)
+            .await
+            .unwrap();
+        panic!("child unexpectedly returned from crash barrier");
+    }
+
+    #[tokio::test]
+    async fn sqlite_local_writer_process_crash_contract() {
+        use crate::{LocalStorage, Storage};
+        use std::process::{Child, Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        // Kill and reap even if a test assertion fails before the barrier.
+        struct Writer(Child);
+        impl Drop for Writer {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!("fexu-crash-{}", Uuid::new_v4()));
+        let storage = LocalStorage::open(root.join("media"), 64, &["text/plain"]).unwrap();
+        let db_path = root.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = ReferenceLedger::new(db.clone());
+        ledger.initialize().await.unwrap();
+        let media = MediaRef {
+            owner: Uuid::new_v4(),
+            id: Uuid::new_v4(),
+        };
+        ledger
+            .configure_owner_quota(media.owner, 1, 4)
+            .await
+            .unwrap();
+        let intent = UploadIntent::new("note.txt", b"data", i64::MAX).unwrap();
+        ledger.begin_upload(media, &intent).await.unwrap();
+        let ready = root.join("ready");
+        let mut writer = Writer(
+            Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "reference_ledger::tests::local_crash_writer_child",
+                    "--exact",
+                    "--ignored",
+                ])
+                .env("FEXU_TEST_LOCAL_CRASH_ROOT", storage.root())
+                .env("FEXU_TEST_LOCAL_CRASH_OWNER", media.owner.to_string())
+                .env("FEXU_TEST_LOCAL_CRASH_ID", media.id.to_string())
+                .env("FEXU_TEST_LOCAL_CRASH_READY", &ready)
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !ready.exists() {
+            assert!(writer.0.try_wait().unwrap().is_none());
+            assert!(Instant::now() < deadline, "writer barrier timeout");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let directory = storage.root().join(media.owner.to_string());
+        let slot = directory.join(format!("{}.write-lock", media.id));
+        let partial = directory.join(format!("{}.partial", media.id));
+        assert_eq!(std::fs::read(&slot).unwrap(), b"");
+        assert_eq!(std::fs::read(&partial).unwrap(), b"data");
+        // A distinct writer cannot claim the slot while its owner is alive.
+        assert!(storage
+            .save_reserved(media, "note.txt", b"data", i64::MAX)
+            .await
+            .is_err());
+        assert!(ledger
+            .abandon_unresolved_local(&storage, media)
+            .await
+            .is_err());
+        assert!(ledger.local_fence_requested(media).await.unwrap());
+        writer.0.kill().unwrap();
+        assert!(!writer.0.wait().unwrap().success());
+        drop(writer);
+        drop(ledger);
+        db.close().await.unwrap();
+
+        // The child was killed without running its PendingFiles destructors.
+        // Offline settlement is now established for this isolated fixture.
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = ReferenceLedger::new(db.clone());
+        assert_eq!(
+            ledger.upload_state(media).await.unwrap(),
+            Some(UploadState::Uploading)
+        );
+        assert_eq!(std::fs::read(&partial).unwrap(), b"data");
+        ledger
+            .recover_settled_local_discard(&storage, media)
+            .await
+            .unwrap();
+        assert_eq!(
+            ledger.upload_state(media).await.unwrap(),
+            Some(UploadState::Abandoned)
+        );
+        assert!(ledger
+            .cleanup_and_release_local_quota(&storage, media)
+            .await
+            .unwrap());
+        assert!(!partial.exists());
+        assert_eq!(std::fs::read(slot).unwrap(), b"FXL1");
+        assert!(!ledger
+            .cleanup_and_release_local_quota(&storage, media)
+            .await
+            .unwrap());
+        assert!(storage
+            .save_reserved(media, "note.txt", b"late", i64::MAX)
+            .await
+            .is_err());
+        let audit = ledger
+            .audit_owner_quota(media.owner)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(audit.counters_match_journal());
+        assert_eq!(audit.quota.reserved_files, 0);
+        assert_eq!(audit.quota.reserved_bytes, 0);
+        assert_eq!(audit.released_files, 1);
+        drop(ledger);
+        db.close().await.unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[tokio::test]
     async fn sqlite_reserved_upload_contract() {
         let db = fexu_db::connect("sqlite::memory:").await.unwrap();
