@@ -45,14 +45,14 @@ jobs:
       - name: Build preview documentation
         run: mkdocs build --strict
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - name: Deploy current manual
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
       - name: Explain publication status
         run: |
           echo "Deployed the current `main` manual. This is a moving development site, not a frozen release tag." >> "$GITHUB_STEP_SUMMARY"
