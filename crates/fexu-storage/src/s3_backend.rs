@@ -499,12 +499,16 @@ mod tests {
     // Private access deliberately permits deterministic interleavings without
     // exposing raw writes or failure injection in the public API.
     fn recovery_fixture() -> S3Storage {
+        recovery_bucket("fexu-test-media")
+    }
+
+    fn recovery_bucket(bucket: &str) -> S3Storage {
         let endpoint = std::env::var("FEXU_TEST_S3_ENDPOINT").unwrap();
         assert!(endpoint.starts_with("https://127.0.0.1:"));
         let plan = prepare_s3(
             &endpoint,
             "us-east-1",
-            "fexu-test-media",
+            bucket,
             crate::ACCESS_KEY_ENV,
             crate::SECRET_KEY_ENV,
         )
@@ -518,6 +522,118 @@ mod tests {
             Some(&ca),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated TLS S3 source and restore buckets"]
+    async fn s3_cleanup_offline_restore_contract() {
+        let source = recovery_fixture();
+        let target = recovery_bucket("fexu-test-restore");
+        let root = std::env::temp_dir().join(format!("fexu-s3-restore-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let source_path = root.join("source.sqlite3");
+        let target_path = root.join("restored.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            source_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = crate::ReferenceLedger::new(db.clone());
+        ledger.initialize().await.unwrap();
+        let owner = Uuid::new_v4();
+        ledger.configure_owner_quota(owner, 2, 8).await.unwrap();
+        let file = source.save(owner, "live.txt", b"live").await.unwrap();
+        let live = crate::MediaRef { owner, id: file.id };
+        ledger.register(live).await.unwrap();
+        use fexu_db::driver::TransactionTrait;
+        let tx = db.begin().await.unwrap();
+        crate::ReferenceLedger::attach(&tx, live).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(ledger.adopt_legacy_quota(&source, live).await.unwrap());
+        let file = ledger
+            .stage_reserved(&source, owner, "gone.txt", b"gone", now() + 300)
+            .await
+            .unwrap();
+        let discarded = crate::MediaRef { owner, id: file.id };
+        ledger.abandon_upload(discarded).await.unwrap();
+        assert!(ledger.fence_abandoned_s3(&source, discarded).await.unwrap());
+        assert!(ledger
+            .release_fenced_s3_quota(&source, discarded)
+            .await
+            .unwrap());
+        drop(ledger);
+        db.close().await.unwrap();
+
+        // Offline fixture: copy the closed database and exact current object
+        // envelopes, including the permanent fence, into an isolated bucket.
+        std::fs::copy(&source_path, &target_path).unwrap();
+        for media in [live, discarded] {
+            let (body, _) = source.load_raw(owner, media.id).await.unwrap();
+            target
+                .store
+                .put_opts(
+                    &S3Storage::path(owner, media.id),
+                    body.into(),
+                    PutMode::Create.into(),
+                )
+                .await
+                .unwrap();
+            source
+                .store
+                .delete(&S3Storage::path(owner, media.id))
+                .await
+                .unwrap();
+        }
+        std::fs::remove_file(source_path).unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rw",
+            target_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = crate::ReferenceLedger::new(db.clone());
+        let audit = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
+        assert!(audit.counters_match_journal());
+        assert_eq!(audit.quota.reserved_files, 1);
+        assert_eq!(audit.quota.reserved_bytes, 4);
+        assert_eq!(audit.released_files, 1);
+        assert_eq!(
+            ledger.upload_state(live).await.unwrap(),
+            Some(crate::UploadState::Committed)
+        );
+        assert_eq!(
+            ledger.upload_state(discarded).await.unwrap(),
+            Some(crate::UploadState::Abandoned)
+        );
+        assert!(ledger.upload_fence_requested(discarded).await.unwrap());
+        assert!(ledger.cleanup_receipt(discarded).await.unwrap().is_some());
+        assert_eq!(target.read(owner, live.id).await.unwrap().1, b"live");
+        assert_eq!(
+            target.load_raw(owner, discarded.id).await.unwrap().0,
+            upload_fence(owner, discarded.id)
+        );
+        assert_eq!(
+            target.read(owner, discarded.id).await,
+            Err(StorageError::NotFound)
+        );
+        assert!(target
+            .save_reserved(discarded, "gone.txt", b"late", now() + 300)
+            .await
+            .is_err());
+        assert!(!ledger
+            .release_fenced_s3_quota(&target, discarded)
+            .await
+            .unwrap());
+        assert_eq!(
+            ledger.cleanup_abandoned(&target, live).await.unwrap(),
+            crate::AbandonedCleanup::Referenced
+        );
+        let audit = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
+        assert!(audit.counters_match_journal());
+        assert_eq!(audit.quota.reserved_files, 1);
+        assert_eq!(audit.quota.reserved_bytes, 4);
+        drop(ledger);
+        db.close().await.unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]
