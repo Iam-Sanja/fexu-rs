@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Extend the offline media recovery fixture to disposable PostgreSQL databases using real pg_dump and transactional pg_restore, with mandatory PostgreSQL CI execution.
 - Exercise offline SQLite and local media namespace restoration, including live data, retired IDs, permanent writer fences and once-only quota release.
 - Document the operator-guided legacy quota migration procedure and exercise resumable adoption, quota exhaustion, resizing and unchanged file contents in the shared database contract.
 - Add bounded owner-scoped discovery of referenced legacy quota adoption candidates without changing storage or accounting.
