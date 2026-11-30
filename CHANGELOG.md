@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Extend the local writer subprocess termination drill to disposable PostgreSQL databases with mandatory PostgreSQL CI execution.
 - Exercise actual local writer subprocess termination after partial publication, durable discard recovery, permanent fencing and once-only quota release.
 - Extend the isolated S3 restore fixture to real PostgreSQL custom-format dump and transactional restore, with mandatory combined CI execution.
 - Exercise offline SQLite and current S3 object-envelope recovery in separate disposable TLS MinIO buckets, including permanent discard markers and once-only quota release.
