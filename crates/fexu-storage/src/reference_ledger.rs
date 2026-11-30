@@ -3239,9 +3239,8 @@ mod tests {
     async fn local_crash_writer_child() {
         use crate::{LocalStorage, Storage};
 
-        let root = std::path::PathBuf::from(
-            std::env::var_os("FEXU_TEST_LOCAL_CRASH_ROOT").unwrap(),
-        );
+        let root =
+            std::path::PathBuf::from(std::env::var_os("FEXU_TEST_LOCAL_CRASH_ROOT").unwrap());
         let owner = Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_OWNER").unwrap()).unwrap();
         let id = Uuid::parse_str(&std::env::var("FEXU_TEST_LOCAL_CRASH_ID").unwrap()).unwrap();
         let storage = LocalStorage::open(root, 64, &["text/plain"]).unwrap();
