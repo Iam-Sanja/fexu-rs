@@ -216,6 +216,13 @@ impl LocalStorage {
         pending.track(partial.clone());
         std::io::Write::write_all(&mut file, bytes).map_err(|_| StorageError::Failed)?;
         drop(file);
+        #[cfg(test)]
+        if let Some(ready) = std::env::var_os("FEXU_TEST_LOCAL_CRASH_READY") {
+            std::fs::write(ready, b"ready").unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
         // Hard-link publication is atomic and fails if the target exists.
         std::fs::hard_link(&partial, &target).map_err(|_| StorageError::Failed)?;
         pending.track(target.clone());
