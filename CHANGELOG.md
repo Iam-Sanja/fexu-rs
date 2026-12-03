@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add derived multipart binding with trusted media definitions and strict part and clear-control validation.
 - Add explicit derived model form media allowlists and combined scalar/media validation before reserved staging.
 - Add scoped transactional generated-model deletion with exact previous media binding checks, reference detachment and opt-in cleanup admission.
 - Add transactional generated-model media creation with previous-binding rejection and verification of the created row's media bindings.
