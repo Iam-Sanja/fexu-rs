@@ -285,6 +285,48 @@ where
     }
 }
 
+/// Reserved form save failures preserve candidate IDs for explicit recovery.
+#[derive(Debug)]
+pub enum ReservedMediaFinishError<E> {
+    Stage(fexu_storage::ReservedStageError),
+    Save(fexu_storage::ReferencedSaveError<E>),
+}
+
+/// Stage a validated form plan and commit its model and ledger changes together.
+///
+/// The callback must authorize the actual model row and compare or lock its
+/// current fields against `previous` before writing `bound`, using only the
+/// supplied transaction without committing it. All writers must cooperate.
+/// Use the original storage namespace and an initialized ledger. Cleanup
+/// policy requires separately authorized deletion and settled external writes.
+/// Failure never authorizes deletion of the reported candidates.
+pub async fn finish_reserved_media<S, T, E, F>(
+    plan: UploadPlan,
+    storage: &S,
+    ledger: &fexu_storage::ReferenceLedger,
+    now: i64,
+    ttl: i64,
+    policy: fexu_storage::DetachedMediaPolicy,
+    save: F,
+) -> Result<(T, fexu_storage::ReferencedCommitReport), ReservedMediaFinishError<E>>
+where
+    S: Storage + ?Sized,
+    F: AsyncFnOnce(
+        &fexu_db::driver::DatabaseTransaction,
+        &[fexu_storage::BoundMedia],
+        &[fexu_storage::BoundMedia],
+    ) -> Result<T, E>,
+{
+    let staged = plan
+        .stage_referenced(storage, ledger, now, ttl)
+        .await
+        .map_err(ReservedMediaFinishError::Stage)?;
+    staged
+        .commit_with_policy(storage, policy, save)
+        .await
+        .map_err(ReservedMediaFinishError::Save)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
