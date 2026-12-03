@@ -538,6 +538,159 @@ mod tests {
         let _ = std::fs::remove_dir_all(directory);
     }
 
+    async fn reserved_form_contract(url: &str) {
+        use super::{finish_reserved_media, ReservedMediaFinishError};
+        use fexu_db::driver::{ConnectionTrait, Statement, Value};
+        use fexu_storage::{
+            DetachedMediaPolicy, ReferenceLedger, ReferencedSaveFailure, UploadState,
+        };
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let directory = std::env::temp_dir().join(format!("fexu-form-reserved-{}", Uuid::new_v4()));
+        let storage = LocalStorage::open(&directory, 64_000, &["text/plain"]).unwrap();
+        let db = fexu_db::connect(url).await.unwrap();
+        let backend = db.get_database_backend();
+        let ledger = ReferenceLedger::new(db.clone());
+        ledger.initialize().await.unwrap();
+        db.execute_unprepared("CREATE TABLE media_form (id TEXT PRIMARY KEY NOT NULL)")
+            .await
+            .unwrap();
+        let owner = Uuid::new_v4();
+        ledger.configure_owner_quota(owner, 2, 8).await.unwrap();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let plan = || {
+            bind_media(
+                owner,
+                owner,
+                &OwnerAccess,
+                &policy(),
+                &[MediaField::file("notes").upload("note.txt", None, b"data")],
+            )
+            .unwrap()
+        };
+        let failed = finish_reserved_media(
+            plan(),
+            &storage,
+            &ledger,
+            now,
+            600,
+            DetachedMediaPolicy::Retain,
+            async |tx, previous, bound| {
+                assert_eq!(previous[0].media, None);
+                assert!(bound[0].media.is_some());
+                tx.execute_unprepared("INSERT INTO media_form VALUES ('rollback')")
+                    .await
+                    .unwrap();
+                Err::<(), _>("stale")
+            },
+        )
+        .await
+        .unwrap_err();
+        let ReservedMediaFinishError::Save(error) = failed else {
+            panic!("expected model failure");
+        };
+        assert!(matches!(
+            error.failure,
+            ReferencedSaveFailure::Model("stale")
+        ));
+        assert_eq!(error.candidates.len(), 1);
+        let candidate = error.candidates[0];
+        assert_eq!(
+            ledger.upload_state(candidate).await.unwrap(),
+            Some(UploadState::Staged)
+        );
+        assert_eq!(storage.read(owner, candidate.id).await.unwrap().1, b"data");
+        let ((), report) = finish_reserved_media(
+            plan(),
+            &storage,
+            &ledger,
+            now,
+            600,
+            DetachedMediaPolicy::Retain,
+            async |tx, previous, bound| {
+                assert_eq!(previous[0].media, None);
+                let media = bound[0].media.unwrap();
+                let sql = match backend {
+                    fexu_db::driver::DatabaseBackend::Sqlite => {
+                        "INSERT INTO media_form VALUES (?)"
+                    }
+                    fexu_db::driver::DatabaseBackend::Postgres => {
+                        "INSERT INTO media_form VALUES ($1)"
+                    }
+                    _ => unreachable!(),
+                };
+                tx.execute(Statement::from_sql_and_values(
+                    backend,
+                    sql,
+                    [Value::from(media.id.to_string())],
+                ))
+                .await
+                .unwrap();
+                Ok::<(), ()>(())
+            },
+        )
+        .await
+        .unwrap();
+        let media = report.bound[0].media.unwrap();
+        assert_eq!(
+            ledger.upload_state(media).await.unwrap(),
+            Some(UploadState::Committed)
+        );
+        let rows = db
+            .query_all(Statement::from_string(backend, "SELECT id FROM media_form"))
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].try_get::<String>("", "id").unwrap(),
+            media.id.to_string()
+        );
+        assert_eq!(
+            storage.metadata(owner, media.id).await.unwrap().expires_at,
+            None
+        );
+        let denied = finish_reserved_media(
+            plan(),
+            &storage,
+            &ledger,
+            now,
+            600,
+            DetachedMediaPolicy::Retain,
+            async |_, _, _| -> Result<(), ()> { panic!("quota denial reached model callback") },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(
+            denied,
+            ReservedMediaFinishError::Stage(error)
+                if error.error == fexu_storage::StorageError::QuotaExceeded
+        ));
+        let audit = ledger.audit_owner_quota(owner).await.unwrap().unwrap();
+        assert!(audit.counters_match_journal());
+        assert_eq!(audit.quota.reserved_files, 2);
+        assert_eq!(audit.quota.reserved_bytes, 8);
+        drop(ledger);
+        db.close().await.unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn sqlite_reserved_media_form_contract() {
+        reserved_form_contract("sqlite::memory:").await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn postgres_reserved_media_form_contract() {
+        let url = std::env::var("DATABASE_URL").unwrap();
+        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+        reserved_form_contract(fixture.url()).await;
+        fixture.drop_database().await.unwrap();
+    }
+
     #[tokio::test]
     async fn sqlite_rollback_and_commit_follow_the_storage_contract() {
         roundtrip("sqlite::memory:", fexu_db::driver::DatabaseBackend::Sqlite).await;
