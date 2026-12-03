@@ -388,6 +388,7 @@ jobs:
           require_passed -p fexu-jobs --lib -- --ignored postgres_job_claim_and_rollback
           require_passed -p fexu-jobs --lib -- --ignored postgres_storage_cleanup_job_contract
           require_passed -p fexu --test money -- --ignored postgres_decimal_and_choice_roundtrip
+          require_passed -p fexu --test media_model -- --ignored postgres_generated_media_model_contract
           require_passed -p fexu-migrations --lib fixtures::tests::postgres_fixture_roundtrip -- --ignored
           require_passed -p fexu-migrations --lib down::tests::postgres_reverts_backfill_and_foreign_key -- --ignored
           require_passed -p fexu-db --lib -- --ignored postgres_filters_and_pages_runtime
