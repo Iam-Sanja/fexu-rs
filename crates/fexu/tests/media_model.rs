@@ -32,10 +32,7 @@ fn project(row: &MediaDocument) -> Vec<BoundMedia> {
     }]
 }
 
-fn payload(
-    row: &MediaDocument,
-    bound: &[BoundMedia],
-) -> Result<MediaDocumentUpdate, FexuError> {
+fn payload(row: &MediaDocument, bound: &[BoundMedia]) -> Result<MediaDocumentUpdate, FexuError> {
     let file = match bound[0].media {
         Some(media) if media.owner == row.owner => PatchField::Value(media.id),
         Some(_) => return Err(FexuError::Forbidden),
@@ -55,23 +52,20 @@ async fn contract(url: &str) {
         DatabaseBackend::Postgres => DatabaseKind::Postgres,
         _ => unreachable!(),
     };
-    db.execute(Statement::from_string(backend, MediaDocument::schema_sql(kind)))
-        .await
-        .unwrap();
+    db.execute(Statement::from_string(
+        backend,
+        MediaDocument::schema_sql(kind),
+    ))
+    .await
+    .unwrap();
     let ledger = ReferenceLedger::new(db.clone());
     ledger.initialize().await.unwrap();
     let root = std::env::temp_dir().join(format!("fexu-media-model-{}", Uuid::new_v4()));
     let storage = LocalStorage::open(&root, 64, &["text/plain"]).unwrap();
     let owner = Uuid::new_v4();
-    let document = MediaDocument::create(
-        &db,
-        MediaDocumentCreate {
-            owner,
-            file: None,
-        },
-    )
-    .await
-    .unwrap();
+    let document = MediaDocument::create(&db, MediaDocumentCreate { owner, file: None })
+        .await
+        .unwrap();
     let id = document.id;
     let scope = QueryScope::Equals {
         column: "owner",
