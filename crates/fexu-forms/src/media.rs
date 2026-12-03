@@ -270,6 +270,93 @@ pub fn read_media_parts(
     Ok(MediaParts { text, files })
 }
 
+/// Split parsed multipart input into scalar values and trusted media fields.
+///
+/// Supply field definitions without uploads or clear requests, including
+/// current references and access restrictions from authorized model state.
+/// Unknown parts, duplicate names and ambiguous clear controls are rejected.
+pub fn bind_media_parts<'a>(
+    parts: &'a MediaParts,
+    definitions: &[MediaField<'a>],
+    scalar: &[&str],
+    media: &[&str],
+) -> Result<(crate::FormValues, Vec<MediaField<'a>>), FormErrors> {
+    let mut errors = FormErrors::default();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut values = crate::FormValues::default();
+    for name in media {
+        let clear = format!("{name}__clear");
+        if scalar.contains(name)
+            || scalar.contains(&clear.as_str())
+            || media.contains(&clear.as_str())
+            || *name == "csrf_token"
+        {
+            errors.push(*name, "validation.duplicate");
+        }
+    }
+    for (name, value) in &parts.text {
+        if !seen.insert(name.as_str()) {
+            errors.push(name, "validation.duplicate");
+        } else if scalar.contains(&name.as_str()) || name == "csrf_token" {
+            values.insert(name, value);
+        } else if name
+            .strip_suffix("__clear")
+            .is_some_and(|field| media.contains(&field))
+        {
+            if !matches!(value.as_str(), "1" | "true") {
+                errors.push(name, "validation.upload");
+            }
+        } else {
+            errors.push(name, "validation.readonly");
+        }
+    }
+    for file in &parts.files {
+        if !seen.insert(file.field.as_str()) {
+            errors.push(&file.field, "validation.duplicate");
+        } else if !media.contains(&file.field.as_str()) {
+            errors.push(&file.field, "validation.readonly");
+        }
+    }
+    let mut fields = Vec::new();
+    for definition in definitions {
+        if !media.contains(&definition.name)
+            || definition.incoming.is_some()
+            || definition.clear
+        {
+            errors.push(definition.name, "validation.upload");
+            continue;
+        }
+        let clear = parts.cleared(definition.name);
+        let file = parts.file(definition.name);
+        if clear && (file.is_some() || definition.existing.is_none()) {
+            errors.push(definition.name, "validation.upload");
+        }
+        fields.push(MediaField {
+            name: definition.name,
+            kind: definition.kind,
+            required: definition.required,
+            readonly: definition.readonly,
+            existing: definition.existing,
+            clear,
+            limits: definition.limits,
+            incoming: file.map(|file| IncomingFile {
+                original_name: &file.original_name,
+                declared_type: file.declared_type.as_deref(),
+                bytes: &file.bytes,
+            }),
+        });
+    }
+    for name in media {
+        if definitions.iter().filter(|field| field.name == *name).count() != 1 {
+            errors.push(*name, "validation.upload");
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    Ok((values, fields))
+}
+
 fn multipart_error(error: MultipartError) -> FormErrors {
     let mut errors = FormErrors::default();
     match error {

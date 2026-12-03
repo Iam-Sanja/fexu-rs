@@ -251,6 +251,27 @@ fn model_form(
                 ::core::result::Result::Ok((built, plan))
             }
 
+            /// Bind parsed multipart input using trusted media field definitions.
+            pub fn from_multipart(
+                parts: &::fexu::forms::MediaParts,
+                context: &::fexu::forms::FormContext<'_>,
+                actor: ::fexu::uuid::Uuid,
+                owner: ::fexu::uuid::Uuid,
+                access: &impl ::fexu::storage::StorageAccess,
+                policy: &::fexu::storage::MediaPolicy,
+                definitions: &[::fexu::forms::MediaField<'_>],
+            ) -> ::core::result::Result<
+                (Self, ::fexu::storage::UploadPlan),
+                ::fexu::forms::FormErrors,
+            > {
+                let (values, fields) = ::fexu::forms::bind_media_parts(
+                    parts, definitions, &[#(#columns),*], &[#(#media),*],
+                )?;
+                Self::from_submit_with_media(
+                    &values, context, actor, owner, access, policy, &fields,
+                )
+            }
+
             pub fn widgets() -> ::core::result::Result<
                 ::std::vec::Vec<::fexu::forms::Field>,
                 ::fexu::forms::FormSetupError,
