@@ -127,3 +127,15 @@ For applications using an explicitly initialized reference ledger, the opt-in `f
 For new rows, use `create_media_model` inside the same reserved form callback. It rejects previous nonempty bindings and checks the created row against the proposed bindings. The application must authorize creation and ownership before staging, and use a trusted projection and DTO builder. See the [storage guide](storage.md) for the transaction and recovery contract.
 
 For deleting existing models, `delete_media_model` uses the caller's transaction, authorized scope and trusted complete media projection to check previous bindings, delete the row and detach its ledger references. Propagate errors to rollback. Cleanup admission is explicit, never physical deletion; cascading media-bearing rows require separate coordination. See the [storage guide](storage.md).
+
+### Explicit media columns in model forms (development)
+
+```rust
+#[derive(fexu::FexuForm)]
+#[form(model = Document, media = "file")]
+struct DocumentForm {
+    title: String,
+}
+```
+
+Call the generated `DocumentForm::from_submit_with_media(values, context, actor, owner, access, policy, media_fields)` to obtain the validated scalar form and UploadPlan before any upload is staged. Media columns are separate from scalar fields and must be writable UUID model columns. The application supplies exactly one trusted MediaField per declared column, including current references and access restrictions. Use the reserved save adapter for persistence. See the [storage guide](storage.md) for authorization, multipart handling and recovery obligations.
