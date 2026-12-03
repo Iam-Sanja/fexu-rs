@@ -119,3 +119,7 @@ Local storage remains the default. The development-only optional S3 backend is a
 ## Next steps
 
 Read [views and URL routing](views-and-urls.md), [models](models.md), [authentication and admin](auth-and-admin.md), and [the complete first-project tutorial](../tutorial/first-project.md).
+
+### Reference-aware model updates (development)
+
+For applications using an explicitly initialized reference ledger, the opt-in `finish_reserved_media` adapter replaces the legacy staged form save. Its transaction callback may use `update_media_model` with a generated model, a trusted authorized scope, a projection of actual media fields and a typed update DTO builder. This locks the existing row and checks both previous and resulting bindings inside the supplied transaction. See the [storage guide](storage.md) for recovery candidates, cleanup policy and the caller's authorization obligations. This does not automatically alter derived form fields or generated admin handlers.

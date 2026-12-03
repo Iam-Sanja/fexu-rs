@@ -327,6 +327,68 @@ where
         .map_err(ReservedMediaFinishError::Save)
 }
 
+/// Update a generated model inside a reserved media save transaction.
+///
+/// The scope must come from the caller's authorization policy. The projection
+/// must return the actual media bindings of the row for every field in the
+/// plan, including absent values. It must not depend on submitted input.
+/// The payload builder must write the proposed bindings and only authorized
+/// fields. The returned model is checked against the proposed bindings.
+/// Every other reference writer must follow the same ledger protocol.
+pub async fn update_media_model<M, P, F>(
+    tx: &fexu_db::driver::DatabaseTransaction,
+    id: Uuid,
+    scope: &fexu_core::QueryScope,
+    previous: &[fexu_storage::BoundMedia],
+    bound: &[fexu_storage::BoundMedia],
+    project: P,
+    payload: F,
+) -> Result<M, fexu_core::FexuError>
+where
+    M: fexu_db::ModelRepository,
+    P: Fn(&M) -> Vec<fexu_storage::BoundMedia>,
+    F: FnOnce(&M, &[fexu_storage::BoundMedia]) -> Result<M::Update, fexu_core::FexuError>,
+{
+    use fexu_core::FexuError;
+    use fexu_db::{col, ModelQuery};
+
+    let locked = M::query()
+        .filter(col("id").eq(id))
+        .scope(scope.clone())
+        .lock_existing(tx)
+        .await?;
+    if locked.rows != 1 {
+        return Err(FexuError::NotFound);
+    }
+    let current = M::get_tx(tx, id, scope).await?.ok_or(FexuError::NotFound)?;
+    if !same_media_bindings(&project(&current), previous) {
+        return Err(FexuError::Validation("stale media bindings".into()));
+    }
+    let update = payload(&current, bound)?;
+    let updated = M::update_tx(tx, id, update, scope).await?;
+    if !same_media_bindings(&project(&updated), bound) {
+        return Err(FexuError::Validation("incorrect media bindings".into()));
+    }
+    Ok(updated)
+}
+
+// Exact field sets, independent of order; reject duplicate projections.
+fn same_media_bindings(
+    actual: &[fexu_storage::BoundMedia],
+    expected: &[fexu_storage::BoundMedia],
+) -> bool {
+    actual.len() == expected.len()
+        && expected.iter().all(|field| {
+            let mut matches = actual.iter().filter(|item| item.field == field.field);
+            matches.next().is_some_and(|item| item.media == field.media) && matches.next().is_none()
+        })
+        && expected.iter().enumerate().all(|(index, field)| {
+            !expected[..index]
+                .iter()
+                .any(|item| item.field == field.field)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
