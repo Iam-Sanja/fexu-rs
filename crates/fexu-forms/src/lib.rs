@@ -15,8 +15,8 @@ mod media;
 mod timezone;
 mod uploads;
 pub use media::{
-    bind_media, finish_media, read_media_parts, render_media_field, MediaField, MediaFinishError,
-    MediaPart, MediaParts, MediaView,
+    bind_media, finish_media, finish_reserved_media, read_media_parts, render_media_field,
+    MediaField, MediaFinishError, MediaPart, MediaParts, MediaView, ReservedMediaFinishError,
 };
 pub use timezone::{
     canonical_utc, datetime_fold_name, optional_datetime_in_zone, prepare_model_datetimes,
