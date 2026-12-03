@@ -546,9 +546,7 @@ mod tests {
         panic!("child unexpectedly returned from crash barrier");
     }
 
-    #[tokio::test]
-    #[ignore = "requires isolated TLS S3 fixture"]
-    async fn s3_cleanup_writer_process_crash_contract() {
+    async fn s3_writer_process_crash_contract(url: &str, root: &std::path::Path) {
         use std::process::{Child, Command, Stdio};
         use std::time::{Duration, Instant};
 
@@ -560,14 +558,7 @@ mod tests {
             }
         }
 
-        let root = std::env::temp_dir().join(format!("fexu-s3-crash-{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&root).unwrap();
-        let db_path = root.join("ledger.sqlite3");
-        let url = format!(
-            "sqlite://{}?mode=rwc",
-            db_path.to_string_lossy().replace('\\', "/")
-        );
-        let db = fexu_db::connect(&url).await.unwrap();
+        let db = fexu_db::connect(url).await.unwrap();
         let ledger = crate::ReferenceLedger::new(db.clone());
         ledger.initialize().await.unwrap();
         let storage = recovery_fixture();
@@ -582,7 +573,7 @@ mod tests {
                         "--exact",
                         "--ignored",
                     ])
-                    .env("FEXU_TEST_S3_CRASH_DB", &url)
+                    .env("FEXU_TEST_S3_CRASH_DB", url)
                     .env("FEXU_TEST_S3_CRASH_OWNER", owner.to_string())
                     .env("FEXU_TEST_S3_CRASH_READY", &ready)
                     .stdin(Stdio::null())
@@ -610,7 +601,7 @@ mod tests {
             assert!(!writer.0.wait().unwrap().success());
             drop(writer);
 
-            let reopened_db = fexu_db::connect(&url).await.unwrap();
+            let reopened_db = fexu_db::connect(url).await.unwrap();
             let reopened = crate::ReferenceLedger::new(reopened_db.clone());
             assert_eq!(
                 reopened.upload_state(media).await.unwrap(),
@@ -664,6 +655,31 @@ mod tests {
         }
         drop(ledger);
         db.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated TLS S3 fixture"]
+    async fn s3_cleanup_writer_process_crash_contract() {
+        let root = std::env::temp_dir().join(format!("fexu-s3-crash-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        s3_writer_process_crash_contract(&url, &root).await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated TLS S3 and disposable PostgreSQL fixtures"]
+    async fn postgres_s3_writer_process_crash_contract() {
+        let url = std::env::var("DATABASE_URL").unwrap();
+        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+        let root = std::env::temp_dir().join(format!("fexu-pg-s3-crash-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        s3_writer_process_crash_contract(fixture.url(), &root).await;
+        fixture.drop_database().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
 
