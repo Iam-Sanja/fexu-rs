@@ -43,9 +43,11 @@ cargo test --locked -p fexu-storage --features s3-storage --lib
 cargo test --locked -p fexu-storage --features s3-storage --lib s3_cleanup_ -- --ignored --test-threads=1
 # Required in CI; local S3-only runs may omit the separate database fixture.
 if [[ -n "${FEXU_TEST_S3_POSTGRES_URL:-}" ]]; then
-  output="$(DATABASE_URL="$FEXU_TEST_S3_POSTGRES_URL" cargo test --locked -p fexu-storage --features s3-storage --lib postgres_s3_offline_restore_contract -- --ignored --test-threads=1 2>&1)" || { printf '%s\n' "$output"; exit 1; }
-  printf '%s\n' "$output"
-  grep -Eq 'test result: ok\. 1 passed' <<<"$output"
+  for contract in postgres_s3_offline_restore_contract postgres_s3_writer_process_crash_contract; do
+    output="$(DATABASE_URL="$FEXU_TEST_S3_POSTGRES_URL" cargo test --locked -p fexu-storage --features s3-storage --lib "$contract" -- --ignored --test-threads=1 2>&1)" || { printf '%s\n' "$output"; exit 1; }
+    printf '%s\n' "$output"
+    grep -Eq 'test result: ok\. 1 passed' <<<"$output"
+  done
 elif [[ "${CI:-}" == "true" ]]; then
   echo "Missing required PostgreSQL S3 recovery fixture" >&2
   exit 1
