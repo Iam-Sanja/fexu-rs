@@ -403,6 +403,61 @@ where
     Ok(updated)
 }
 
+/// Delete an existing scoped model and detach its media in the supplied transaction.
+///
+/// The caller must authorize deletion, project every actual media field and
+/// propagate any error to roll back the entire transaction. Cascade-deleted
+/// rows with media references require separate coordination. Cleanup requires
+/// authorization for permanent deletion and settled external writes.
+/// No storage I/O or independent commit occurs here.
+pub async fn delete_media_model<M, P>(
+    tx: &fexu_db::driver::DatabaseTransaction,
+    id: Uuid,
+    scope: &fexu_core::QueryScope,
+    previous: &[fexu_storage::BoundMedia],
+    project: P,
+    policy: fexu_storage::DetachedMediaPolicy,
+) -> Result<Vec<MediaRef>, fexu_core::FexuError>
+where
+    M: fexu_db::ModelRepository,
+    P: Fn(&M) -> Vec<fexu_storage::BoundMedia>,
+{
+    use fexu_core::FexuError;
+    use fexu_db::{col, DeleteOutcome, ModelQuery};
+    use fexu_storage::{DetachedMediaPolicy, ReferenceLedger};
+
+    let locked = M::query()
+        .filter(col("id").eq(id))
+        .scope(scope.clone())
+        .lock_existing(tx)
+        .await?;
+    if locked.rows != 1 {
+        return Err(FexuError::NotFound);
+    }
+    let current = M::get_tx(tx, id, scope).await?.ok_or(FexuError::NotFound)?;
+    if !same_media_bindings(&project(&current), previous) {
+        return Err(FexuError::Validation("stale media bindings".into()));
+    }
+    if !matches!(M::delete_tx(tx, id, scope).await?, DeleteOutcome::Deleted) {
+        return Err(FexuError::NotFound);
+    }
+    let mut detached: Vec<_> = previous.iter().filter_map(|field| field.media).collect();
+    detached.sort_by_key(|media| (media.owner, media.id));
+    for media in &detached {
+        ReferenceLedger::detach(tx, *media)
+            .await
+            .map_err(|_| FexuError::Validation("media detach failed".into()))?;
+    }
+    if policy == DetachedMediaPolicy::Cleanup {
+        for media in &detached {
+            ReferenceLedger::admit_detached_cleanup(tx, *media)
+                .await
+                .map_err(|_| FexuError::Validation("media cleanup admission failed".into()))?;
+        }
+    }
+    Ok(detached)
+}
+
 // Exact field sets, independent of order; reject duplicate projections.
 fn same_media_bindings(
     actual: &[fexu_storage::BoundMedia],
