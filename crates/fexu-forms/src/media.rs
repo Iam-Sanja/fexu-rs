@@ -327,6 +327,37 @@ where
         .map_err(ReservedMediaFinishError::Save)
 }
 
+/// Create a generated model inside a reserved media save transaction.
+///
+/// A new row cannot have previous media references. The caller must authorize
+/// creation and the owner, and build a DTO using only authorized fields.
+/// Project the actual created row's complete media field set, not form input.
+/// A mismatch must abort the outer transaction. This helper does not commit.
+pub async fn create_media_model<M, P, F>(
+    tx: &fexu_db::driver::DatabaseTransaction,
+    previous: &[fexu_storage::BoundMedia],
+    bound: &[fexu_storage::BoundMedia],
+    project: P,
+    payload: F,
+) -> Result<M, fexu_core::FexuError>
+where
+    M: fexu_db::ModelRepository,
+    P: Fn(&M) -> Vec<fexu_storage::BoundMedia>,
+    F: FnOnce(&[fexu_storage::BoundMedia]) -> Result<M::Create, fexu_core::FexuError>,
+{
+    use fexu_core::FexuError;
+
+    if previous.iter().any(|field| field.media.is_some()) {
+        return Err(FexuError::Validation("new model has previous media".into()));
+    }
+    let input = payload(bound)?;
+    let created = M::create_tx(tx, input).await?;
+    if !same_media_bindings(&project(&created), bound) {
+        return Err(FexuError::Validation("incorrect media bindings".into()));
+    }
+    Ok(created)
+}
+
 /// Update a generated model inside a reserved media save transaction.
 ///
 /// The scope must come from the caller's authorization policy. The projection
