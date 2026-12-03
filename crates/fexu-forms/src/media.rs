@@ -380,11 +380,12 @@ fn same_media_bindings(
     actual.len() == expected.len()
         && expected.iter().all(|field| {
             let mut matches = actual.iter().filter(|item| item.field == field.field);
-            matches.next().is_some_and(|item| item.media == field.media)
-                && matches.next().is_none()
+            matches.next().is_some_and(|item| item.media == field.media) && matches.next().is_none()
         })
         && expected.iter().enumerate().all(|(index, field)| {
-            !expected[..index].iter().any(|item| item.field == field.field)
+            !expected[..index]
+                .iter()
+                .any(|item| item.field == field.field)
         })
 }
 
