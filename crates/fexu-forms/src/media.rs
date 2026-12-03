@@ -346,6 +346,11 @@ pub fn bind_media_parts<'a>(
             }),
         });
     }
+    for name in media {
+        if definitions.iter().filter(|field| field.name == *name).count() != 1 {
+            errors.push(*name, "validation.upload");
+        }
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
