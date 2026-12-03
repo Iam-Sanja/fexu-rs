@@ -3,10 +3,10 @@
 use fexu::core::{DatabaseKind, FexuError, FexuModel, QueryScope, ScopeValue};
 use fexu::db::{ModelRepository, PatchField};
 use fexu::forms::{
-    bind_media, create_media_model, finish_reserved_media, update_media_model, MediaField,
-    ReservedMediaFinishError,
+    bind_media, create_media_model, delete_media_model, finish_reserved_media, update_media_model,
+    MediaField, ReservedMediaFinishError,
 };
-use fexu::sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
+use fexu::sea_orm::{ConnectionTrait, DatabaseBackend, Statement, TransactionTrait};
 use fexu::storage::{
     BoundMedia, DetachedMediaPolicy, ImageLimits, LocalStorage, MediaPolicy, MediaRef, OwnerAccess,
     ReferenceLedger, ReferencedSaveFailure, Storage, UploadState,
@@ -235,6 +235,137 @@ async fn contract(url: &str) {
     let stored = MediaDocument::get(&db, id).await.unwrap().unwrap();
     assert_eq!(stored.file, Some(media.id));
     assert_eq!(storage.read(owner, media.id).await.unwrap().1, b"data");
+    // A second cooperating model shares the committed upload.
+    let tx = db.begin().await.unwrap();
+    let shared = MediaDocument::create_tx(
+        &tx,
+        MediaDocumentCreate {
+            owner,
+            file: Some(media.id),
+        },
+    )
+    .await
+    .unwrap();
+    ReferenceLedger::attach(&tx, media).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let previous = project(&stored);
+    for denied_scope in [QueryScope::None, scope.clone()] {
+        let tx = db.begin().await.unwrap();
+        let stale = vec![BoundMedia {
+            field: "file".into(),
+            media: None,
+        }];
+        let denied = delete_media_model(
+            &tx,
+            id,
+            &denied_scope,
+            &stale,
+            project,
+            DetachedMediaPolicy::Cleanup,
+        )
+        .await;
+        assert!(denied.is_err());
+        tx.rollback().await.unwrap();
+    }
+
+    let tx = db.begin().await.unwrap();
+    let detached = delete_media_model(
+        &tx,
+        id,
+        &scope,
+        &previous,
+        project,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .unwrap();
+    assert_eq!(detached, vec![media]);
+    tx.rollback().await.unwrap();
+    assert!(MediaDocument::get(&db, id).await.unwrap().is_some());
+
+    let tx = db.begin().await.unwrap();
+    delete_media_model(
+        &tx,
+        id,
+        &scope,
+        &previous,
+        project,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(MediaDocument::get(&db, id).await.unwrap().is_none());
+    assert_eq!(
+        ledger.upload_state(media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
+
+    let tx = db.begin().await.unwrap();
+    delete_media_model(
+        &tx,
+        shared.id,
+        &scope,
+        &project(&shared),
+        project,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        ledger.upload_state(media).await.unwrap(),
+        Some(UploadState::Abandoned)
+    );
+    assert_eq!(storage.read(owner, media.id).await.unwrap().1, b"data");
+
+    let tx = db.begin().await.unwrap();
+    delete_media_model(
+        &tx,
+        created.id,
+        &scope,
+        &project(&created),
+        project,
+        DetachedMediaPolicy::Retain,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        ledger.upload_state(created_media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
+    assert_eq!(
+        storage.read(owner, created_media.id).await.unwrap().1,
+        b"data"
+    );
+
+    // An unenrolled reference makes detachment fail after the row delete.
+    let unknown = Uuid::new_v4();
+    let invalid = MediaDocument::create(
+        &db,
+        MediaDocumentCreate {
+            owner,
+            file: Some(unknown),
+        },
+    )
+    .await
+    .unwrap();
+    let tx = db.begin().await.unwrap();
+    assert!(delete_media_model(
+        &tx,
+        invalid.id,
+        &scope,
+        &project(&invalid),
+        project,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .is_err());
+    tx.rollback().await.unwrap();
+    assert!(MediaDocument::get(&db, invalid.id).await.unwrap().is_some());
+
     drop(ledger);
     db.close().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();

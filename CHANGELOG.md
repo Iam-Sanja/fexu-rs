@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add scoped transactional generated-model deletion with exact previous media binding checks, reference detachment and opt-in cleanup admission.
 - Add transactional generated-model media creation with previous-binding rejection and verification of the created row's media bindings.
 - Add a scoped generated-model media update adapter with row locking, stale binding rejection and post-update binding verification.
 - Add opt-in transactional reserved media form saves with explicit detached-media policy and preserved recovery candidates.
