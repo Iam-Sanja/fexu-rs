@@ -123,3 +123,5 @@ Read [views and URL routing](views-and-urls.md), [models](models.md), [authentic
 ### Reference-aware model updates (development)
 
 For applications using an explicitly initialized reference ledger, the opt-in `finish_reserved_media` adapter replaces the legacy staged form save. Its transaction callback may use `update_media_model` with a generated model, a trusted authorized scope, a projection of actual media fields and a typed update DTO builder. This locks the existing row and checks both previous and resulting bindings inside the supplied transaction. See the [storage guide](storage.md) for recovery candidates, cleanup policy and the caller's authorization obligations. This does not automatically alter derived form fields or generated admin handlers.
+
+For new rows, use `create_media_model` inside the same reserved form callback. It rejects previous nonempty bindings and checks the created row against the proposed bindings. The application must authorize creation and ownership before staging, and use a trusted projection and DTO builder. See the [storage guide](storage.md) for the transaction and recovery contract.
