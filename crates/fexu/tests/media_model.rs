@@ -3,7 +3,8 @@
 use fexu::core::{DatabaseKind, FexuError, FexuModel, QueryScope, ScopeValue};
 use fexu::db::{ModelRepository, PatchField};
 use fexu::forms::{
-    bind_media, finish_reserved_media, update_media_model, MediaField, ReservedMediaFinishError,
+    bind_media, create_media_model, finish_reserved_media, update_media_model, MediaField,
+    ReservedMediaFinishError,
 };
 use fexu::sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use fexu::storage::{
@@ -96,6 +97,69 @@ async fn contract(url: &str) {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
+    // Creation uses the same transaction and verifies the actual returned row.
+    let (created, created_report) = finish_reserved_media(
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        async |tx, previous, bound| {
+            create_media_model(tx, previous, bound, project, |bindings| {
+                Ok(MediaDocumentCreate {
+                    owner,
+                    file: bindings[0].media.map(|media| media.id),
+                })
+            })
+            .await
+        },
+    )
+    .await
+    .unwrap();
+    let created_media = created_report.bound[0].media.unwrap();
+    assert_eq!(created.file, Some(created_media.id));
+    assert_eq!(
+        ledger.upload_state(created_media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
+    let failed_create = finish_reserved_media(
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        async |tx, previous, bound| {
+            create_media_model(tx, previous, bound, project, |_| {
+                Ok(MediaDocumentCreate { owner, file: None })
+            })
+            .await
+        },
+    )
+    .await
+    .unwrap_err();
+    let ReservedMediaFinishError::Save(error) = failed_create else {
+        panic!("expected create binding failure");
+    };
+    assert!(matches!(
+        error.failure,
+        ReferencedSaveFailure::Model(FexuError::Validation(_))
+    ));
+    assert_eq!(error.candidates.len(), 1);
+    assert_eq!(
+        ledger.upload_state(error.candidates[0]).await.unwrap(),
+        Some(UploadState::Staged)
+    );
+    let rows = db
+        .query_all(Statement::from_string(
+            backend,
+            "SELECT id FROM media_documents",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+
     let (saved, report) = finish_reserved_media(
         plan(),
         &storage,
@@ -139,6 +203,35 @@ async fn contract(url: &str) {
             Some(UploadState::Staged)
         );
     }
+    let existing = bind_media(
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file").existing(created_media)],
+    )
+    .unwrap();
+    let rejected = finish_reserved_media(
+        existing,
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        async |tx, previous, bound| {
+            create_media_model(tx, previous, bound, project, |_| {
+                panic!("existing media reached create payload")
+            })
+            .await
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        rejected,
+        ReservedMediaFinishError::Save(error)
+            if matches!(error.failure, ReferencedSaveFailure::Model(FexuError::Validation(_)))
+    ));
     let stored = MediaDocument::get(&db, id).await.unwrap().unwrap();
     assert_eq!(stored.file, Some(media.id));
     assert_eq!(storage.read(owner, media.id).await.unwrap().1, b"data");
