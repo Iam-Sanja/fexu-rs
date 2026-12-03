@@ -128,19 +128,72 @@ async fn contract(url: &str) {
     )
     .unwrap();
     assert_eq!(typed.owner, owner.to_string());
+    let body = format!(
+        "--bound\r\nContent-Disposition: form-data; name=\"owner\"\r\n\r\n{owner}\r\n\
+         --bound\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\n\
+         Content-Type: text/plain\r\n\r\ndata\r\n--bound--\r\n"
+    );
+    let parts = fexu::forms::read_media_parts(
+        "multipart/form-data; boundary=bound",
+        body.as_bytes(),
+        4096,
+    )
+    .unwrap();
     let plan = || {
-        MediaDocumentForm::from_submit_with_media(
-            &values,
+        MediaDocumentForm::from_multipart(
+            &parts,
             &context,
             owner,
             owner,
             &OwnerAccess,
             &policy,
-            &[MediaField::file("file").upload("note.txt", None, b"data")],
+            &[MediaField::file("file")],
         )
         .unwrap()
         .1
     };
+    for (name, value) in [
+        ("file", "forged-id"),
+        ("file__clear", "1"),
+        ("file__clear", "invalid"),
+        ("unexpected", "value"),
+        ("owner", "duplicate"),
+    ] {
+        let mut rejected = parts.clone();
+        rejected.text.push((name.into(), value.into()));
+        assert!(MediaDocumentForm::from_multipart(
+            &rejected,
+            &context,
+            owner,
+            owner,
+            &OwnerAccess,
+            &policy,
+            &[MediaField::file("file")],
+        )
+        .is_err());
+    }
+    let mut rejected = parts.clone();
+    rejected.files[0].field = "unexpected".into();
+    assert!(MediaDocumentForm::from_multipart(
+        &rejected,
+        &context,
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file")],
+    )
+    .is_err());
+    assert!(MediaDocumentForm::from_multipart(
+        &parts,
+        &context,
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file").readonly()],
+    )
+    .is_err());
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
