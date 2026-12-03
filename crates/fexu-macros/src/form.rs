@@ -221,6 +221,26 @@ fn model_form(
                 ::core::result::Result::Ok(built)
             }
 
+            /// Validate scalar fields and a separately declared media plan before staging.
+            pub fn from_submit_with_media(
+                values: &::fexu::forms::FormValues,
+                context: &::fexu::forms::FormContext<'_>,
+                actor: ::fexu::uuid::Uuid,
+                owner: ::fexu::uuid::Uuid,
+                access: &impl ::fexu::storage::StorageAccess,
+                policy: &::fexu::storage::MediaPolicy,
+                media: &[::fexu::forms::MediaField<'_>],
+            ) -> ::core::result::Result<
+                (Self, ::fexu::storage::UploadPlan),
+                ::fexu::forms::FormErrors,
+            > {
+                let built = Self::from_submit_in(context.mode, values, context)?;
+                let plan = ::fexu::forms::bind_model_media::<#model>(
+                    actor, owner, access, policy, media, &[#(#columns),*],
+                )?;
+                ::core::result::Result::Ok((built, plan))
+            }
+
             pub fn widgets() -> ::core::result::Result<
                 ::std::vec::Vec<::fexu::forms::Field>,
                 ::fexu::forms::FormSetupError,
