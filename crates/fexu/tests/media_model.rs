@@ -129,7 +129,9 @@ async fn contract(url: &str) {
     .unwrap();
     assert_eq!(typed.owner, owner.to_string());
     let plan = || {
-        bind_media(
+        MediaDocumentForm::from_submit_with_media(
+            &values,
+            &context,
             owner,
             owner,
             &OwnerAccess,
@@ -137,6 +139,7 @@ async fn contract(url: &str) {
             &[MediaField::file("file").upload("note.txt", None, b"data")],
         )
         .unwrap()
+        .1
     };
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
