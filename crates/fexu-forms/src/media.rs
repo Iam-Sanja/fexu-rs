@@ -614,9 +614,7 @@ mod tests {
                 assert_eq!(previous[0].media, None);
                 let media = bound[0].media.unwrap();
                 let sql = match backend {
-                    fexu_db::driver::DatabaseBackend::Sqlite => {
-                        "INSERT INTO media_form VALUES (?)"
-                    }
+                    fexu_db::driver::DatabaseBackend::Sqlite => "INSERT INTO media_form VALUES (?)",
                     fexu_db::driver::DatabaseBackend::Postgres => {
                         "INSERT INTO media_form VALUES ($1)"
                     }
