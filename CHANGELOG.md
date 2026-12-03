@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add opt-in transactional reserved media form saves with explicit detached-media policy and preserved recovery candidates.
 - Extend the S3 writer process termination contract to disposable PostgreSQL databases with mandatory combined S3 CI execution.
 - Exercise actual S3 writer termination after acknowledged remote publication but before ledger confirmation, with explicit recovery and permanent discard paths.
 - Extend the local writer subprocess termination drill to disposable PostgreSQL databases with mandatory PostgreSQL CI execution.
