@@ -4,7 +4,7 @@ use fexu::core::{DatabaseKind, FexuError, FexuModel, QueryScope, ScopeValue};
 use fexu::db::{ModelRepository, PatchField};
 use fexu::forms::{
     bind_media, create_media_model, delete_media_model, finish_reserved_media, update_media_model,
-    MediaField, ReservedMediaFinishError,
+    FormContext, FormValues, MediaField, ReservedMediaFinishError,
 };
 use fexu::sea_orm::{ConnectionTrait, DatabaseBackend, Statement, TransactionTrait};
 use fexu::storage::{
@@ -21,6 +21,12 @@ struct MediaDocument {
     id: Uuid,
     owner: Uuid,
     file: Option<Uuid>,
+}
+
+#[derive(Debug, fexu::FexuForm)]
+#[form(model = MediaDocument, media = "file")]
+struct MediaDocumentForm {
+    owner: String,
 }
 
 fn project(row: &MediaDocument) -> Vec<BoundMedia> {
@@ -83,8 +89,49 @@ async fn contract(url: &str) {
             max_pixels: 64,
         },
     };
+    let mut values = FormValues::default();
+    values.insert("owner", owner.to_string());
+    let context = FormContext::create();
+    let forged = {
+        let mut input = values.clone();
+        input.insert("file", Uuid::new_v4().to_string());
+        input
+    };
+    assert!(MediaDocumentForm::from_submit_with_media(
+        &forged,
+        &context,
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file")],
+    )
+    .is_err());
+    assert!(MediaDocumentForm::from_submit_with_media(
+        &values,
+        &context,
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("owner")],
+    )
+    .is_err());
+    let (typed, _) = MediaDocumentForm::from_submit_with_media(
+        &values,
+        &context,
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file")],
+    )
+    .unwrap();
+    assert_eq!(typed.owner, owner.to_string());
     let plan = || {
-        bind_media(
+        MediaDocumentForm::from_submit_with_media(
+            &values,
+            &context,
             owner,
             owner,
             &OwnerAccess,
@@ -92,6 +139,7 @@ async fn contract(url: &str) {
             &[MediaField::file("file").upload("note.txt", None, b"data")],
         )
         .unwrap()
+        .1
     };
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)

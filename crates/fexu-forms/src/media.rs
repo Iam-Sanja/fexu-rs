@@ -121,6 +121,81 @@ pub fn bind_media(
     prepare_media(actor, owner, access, policy, &specs).map_err(media_field_errors)
 }
 
+/// Validate explicit media columns of a derived model form without writing bytes.
+///
+/// The allowlist is trusted application configuration. Existing references must
+/// come from the authorized model, never submitted IDs.
+pub fn bind_model_media<M: fexu_core::FexuModel>(
+    actor: Uuid,
+    owner: Uuid,
+    access: &impl StorageAccess,
+    policy: &MediaPolicy,
+    fields: &[MediaField<'_>],
+    allow: &[&str],
+    mode: crate::SubmitMode,
+) -> Result<UploadPlan, FormErrors> {
+    let mut errors = FormErrors::default();
+    let admin = M::admin_meta().map(|meta| meta.fields).unwrap_or(&[]);
+    let specs = crate::model_fields(M::columns(), admin, allow).map_err(|error| {
+        let mut errors = FormErrors::default();
+        errors.push("", error.code);
+        errors
+    })?;
+    for field in fields {
+        if !allow.contains(&field.name) {
+            errors.push(field.name, "validation.readonly");
+        }
+    }
+    let mut checked = Vec::new();
+    for spec in specs {
+        let mut matching = fields.iter().filter(|field| field.name == spec.name);
+        let Some(field) = matching.next() else {
+            errors.push(spec.name, "validation.required");
+            continue;
+        };
+        if matching.next().is_some() {
+            errors.push(spec.name, "validation.duplicate");
+            continue;
+        }
+        let writable = M::field_contracts()
+            .iter()
+            .find(|contract| contract.column == spec.name)
+            .is_some_and(|contract| {
+                contract.api_read
+                    && if mode == crate::SubmitMode::Create {
+                        contract.in_create
+                    } else {
+                        contract.in_update
+                    }
+            });
+        if spec.kind != fexu_core::ColumnKind::Uuid || !writable {
+            errors.push(spec.name, "validation.readonly");
+            continue;
+        }
+        if mode == crate::SubmitMode::Create && field.existing.is_some() {
+            errors.push(spec.name, "validation.upload");
+        }
+        checked.push(MediaField {
+            name: field.name,
+            kind: field.kind,
+            required: field.required || spec.required,
+            readonly: field.readonly,
+            existing: field.existing,
+            clear: field.clear,
+            limits: field.limits,
+            incoming: field.incoming.as_ref().map(|incoming| IncomingFile {
+                original_name: incoming.original_name,
+                declared_type: incoming.declared_type,
+                bytes: incoming.bytes,
+            }),
+        });
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    bind_media(actor, owner, access, policy, &checked)
+}
+
 /// A parsed multipart body. File bytes stay here until [`bind_media`] accepts them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MediaParts {

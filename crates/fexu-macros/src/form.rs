@@ -50,8 +50,11 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
         ));
     }
     if let Some(model) = header.model {
-        model_form(&name, &model, &header.cross, &parsed)
+        model_form(&name, &model, &header.cross, &parsed, &header.media)
     } else {
+        if !header.media.is_empty() {
+            return Err(syn::Error::new_spanned(name, "media requires a model form"));
+        }
         standalone_form(&name, &header.cross, &parsed)
     }
 }
@@ -59,6 +62,7 @@ pub fn expand(input: DeriveInput) -> syn::Result<TokenStream> {
 struct FormHeader {
     model: Option<Path>,
     cross: Option<Path>,
+    media: Vec<String>,
 }
 
 #[derive(Default)]
@@ -93,6 +97,7 @@ fn model_form(
     model: &Path,
     cross: &Option<Path>,
     fields: &[ParsedField],
+    media: &[String],
 ) -> syn::Result<TokenStream> {
     let mut idents = Vec::new();
     let mut columns = Vec::new();
@@ -142,6 +147,11 @@ fn model_form(
         idents.push(&field.ident);
         columns.push(column.clone());
         readers.push(reader);
+    }
+    for (index, column) in media.iter().enumerate() {
+        if columns.contains(column) || media[..index].contains(column) {
+            return Err(syn::Error::new_spanned(name, "duplicate media column"));
+        }
     }
     let cross_call = cross_call(cross);
     Ok(quote! {
@@ -219,6 +229,26 @@ fn model_form(
                 let built = Self { #(#readers,)* };
                 #cross_call
                 ::core::result::Result::Ok(built)
+            }
+
+            /// Validate scalar fields and a separately declared media plan before staging.
+            pub fn from_submit_with_media(
+                values: &::fexu::forms::FormValues,
+                context: &::fexu::forms::FormContext<'_>,
+                actor: ::fexu::uuid::Uuid,
+                owner: ::fexu::uuid::Uuid,
+                access: &impl ::fexu::storage::StorageAccess,
+                policy: &::fexu::storage::MediaPolicy,
+                media: &[::fexu::forms::MediaField<'_>],
+            ) -> ::core::result::Result<
+                (Self, ::fexu::storage::UploadPlan),
+                ::fexu::forms::FormErrors,
+            > {
+                let built = Self::from_submit_in(context.mode, values, context)?;
+                let plan = ::fexu::forms::bind_model_media::<#model>(
+                    actor, owner, access, policy, media, &[#(#media),*], context.mode,
+                )?;
+                ::core::result::Result::Ok((built, plan))
             }
 
             pub fn widgets() -> ::core::result::Result<
@@ -376,6 +406,7 @@ fn form_header(input: &DeriveInput) -> syn::Result<FormHeader> {
     let mut header = FormHeader {
         model: None,
         cross: None,
+        media: Vec::new(),
     };
     for attr in &input.attrs {
         if !attr.path().is_ident("form") {
@@ -387,6 +418,18 @@ fn form_header(input: &DeriveInput) -> syn::Result<FormHeader> {
                 Ok(())
             } else if meta.path.is_ident("cross") {
                 header.cross = Some(meta.value()?.parse()?);
+                Ok(())
+            } else if meta.path.is_ident("media") {
+                if !header.media.is_empty() {
+                    return Err(meta.error("duplicate media declaration"));
+                }
+                let names = meta.value()?.parse::<LitStr>()?.value();
+                for name in names.split(',').map(str::trim) {
+                    if !is_field_name(name) {
+                        return Err(meta.error("invalid media column"));
+                    }
+                    header.media.push(name.to_owned());
+                }
                 Ok(())
             } else {
                 Err(meta.error("unsupported form attribute"))
