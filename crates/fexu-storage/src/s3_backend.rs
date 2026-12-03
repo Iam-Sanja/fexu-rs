@@ -442,6 +442,13 @@ impl Storage for S3Storage {
         )?;
         meta.id = media.id;
         self.put(&meta, bytes, PutMode::Create).await?;
+        #[cfg(test)]
+        if let Some(ready) = std::env::var_os("FEXU_TEST_S3_CRASH_READY") {
+            std::fs::write(ready, media.id.to_string()).unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
         Ok(meta)
     }
 
@@ -522,6 +529,142 @@ mod tests {
             Some(&ca),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    #[ignore = "subprocess fixture only"]
+    async fn s3_crash_writer_child() {
+        let url = std::env::var("FEXU_TEST_S3_CRASH_DB").unwrap();
+        let owner = std::env::var("FEXU_TEST_S3_CRASH_OWNER").unwrap();
+        let owner = Uuid::parse_str(&owner).unwrap();
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = crate::ReferenceLedger::new(db);
+        ledger
+            .stage_reserved(&recovery_fixture(), owner, "note.txt", b"data", i64::MAX)
+            .await
+            .unwrap();
+        panic!("child unexpectedly returned from crash barrier");
+    }
+
+    #[tokio::test]
+    #[ignore = "requires isolated TLS S3 fixture"]
+    async fn s3_cleanup_writer_process_crash_contract() {
+        use std::process::{Child, Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        struct Writer(Child);
+        impl Drop for Writer {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let root = std::env::temp_dir().join(format!("fexu-s3-crash-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let db_path = root.join("ledger.sqlite3");
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        );
+        let db = fexu_db::connect(&url).await.unwrap();
+        let ledger = crate::ReferenceLedger::new(db.clone());
+        ledger.initialize().await.unwrap();
+        let storage = recovery_fixture();
+        for discard in [false, true] {
+            let owner = Uuid::new_v4();
+            ledger.configure_owner_quota(owner, 1, 4).await.unwrap();
+            let ready = root.join(owner.to_string());
+            let mut writer = Writer(
+                Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "s3_backend::tests::s3_crash_writer_child",
+                        "--exact",
+                        "--ignored",
+                    ])
+                    .env("FEXU_TEST_S3_CRASH_DB", &url)
+                    .env("FEXU_TEST_S3_CRASH_OWNER", owner.to_string())
+                    .env("FEXU_TEST_S3_CRASH_READY", &ready)
+                    .stdin(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+            );
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let id = loop {
+                if let Ok(value) = std::fs::read_to_string(&ready) {
+                    if let Ok(id) = Uuid::parse_str(&value) {
+                        break id;
+                    }
+                }
+                assert!(writer.0.try_wait().unwrap().is_none());
+                assert!(Instant::now() < deadline, "writer barrier timeout");
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            let media = crate::MediaRef { owner, id };
+            assert_eq!(storage.read(owner, id).await.unwrap().1, b"data");
+            assert_eq!(
+                ledger.upload_state(media).await.unwrap(),
+                Some(crate::UploadState::Uploading)
+            );
+            writer.0.kill().unwrap();
+            assert!(!writer.0.wait().unwrap().success());
+            drop(writer);
+
+            let reopened_db = fexu_db::connect(&url).await.unwrap();
+            let reopened = crate::ReferenceLedger::new(reopened_db.clone());
+            assert_eq!(
+                reopened.upload_state(media).await.unwrap(),
+                Some(crate::UploadState::Uploading)
+            );
+            if discard {
+                reopened
+                    .abandon_unresolved_s3(&storage, media)
+                    .await
+                    .unwrap();
+            } else {
+                reopened
+                    .recover_settled_upload(&storage, media)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    reopened.upload_state(media).await.unwrap(),
+                    Some(crate::UploadState::Staged)
+                );
+                assert_eq!(storage.read(owner, id).await.unwrap().1, b"data");
+                reopened.abandon_upload(media).await.unwrap();
+                assert!(reopened.fence_abandoned_s3(&storage, media).await.unwrap());
+            }
+            reopened
+                .cleanup_abandoned_page(&storage, None, 10)
+                .await
+                .unwrap();
+            assert_eq!(
+                storage.load_raw(owner, id).await.unwrap().0,
+                upload_fence(owner, id)
+            );
+            assert!(storage
+                .save_reserved(media, "note.txt", b"late", i64::MAX)
+                .await
+                .is_err());
+            assert!(reopened
+                .release_fenced_s3_quota(&storage, media)
+                .await
+                .unwrap());
+            assert!(!reopened
+                .release_fenced_s3_quota(&storage, media)
+                .await
+                .unwrap());
+            let audit = reopened.audit_owner_quota(owner).await.unwrap().unwrap();
+            assert!(audit.counters_match_journal());
+            assert_eq!(audit.quota.reserved_files, 0);
+            assert_eq!(audit.quota.reserved_bytes, 0);
+            assert_eq!(audit.released_files, 1);
+            drop(reopened);
+            reopened_db.close().await.unwrap();
+        }
+        drop(ledger);
+        db.close().await.unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     async fn seed_s3_restore(

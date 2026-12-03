@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise actual S3 writer termination after acknowledged remote publication but before ledger confirmation, with explicit recovery and permanent discard paths.
 - Extend the local writer subprocess termination drill to disposable PostgreSQL databases with mandatory PostgreSQL CI execution.
 - Exercise actual local writer subprocess termination after partial publication, durable discard recovery, permanent fencing and once-only quota release.
 - Extend the isolated S3 restore fixture to real PostgreSQL custom-format dump and transactional restore, with mandatory combined CI execution.
