@@ -15,7 +15,11 @@ use fexu::uuid::Uuid;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
-#[fexu(table = "media_documents", admin = true, permissions = "media_documents")]
+#[fexu(
+    table = "media_documents",
+    admin = true,
+    permissions = "media_documents"
+)]
 struct MediaDocument {
     #[field(primary_key, auto)]
     id: Uuid,
@@ -494,22 +498,47 @@ async fn contract(url: &str) {
     };
     let build = |_: &fexu::serde_json::Value, bound: &[BoundMedia]| {
         let mut body = fexu::serde_json::Map::new();
-        body.insert("file".into(), fexu::serde_json::json!(bound[0].media.unwrap().id));
+        body.insert(
+            "file".into(),
+            fexu::serde_json::json!(bound[0].media.unwrap().id),
+        );
         Ok(body)
     };
     let mut denied = user.clone();
     denied.is_staff = false;
     assert!(matches!(
         fexu::admin::update_reserved_admin_media(
-            &state, &registry, &denied, "media_documents", row.id, plan(), &storage,
-            &ledger, now, 600, DetachedMediaPolicy::Retain, project_json, build,
+            &state,
+            &registry,
+            &denied,
+            "media_documents",
+            row.id,
+            plan(),
+            &storage,
+            &ledger,
+            now,
+            600,
+            DetachedMediaPolicy::Retain,
+            project_json,
+            build,
         )
         .await,
         Err(fexu::admin::AdminMediaError::Access(FexuError::Forbidden))
     ));
     let (_, admin_report) = fexu::admin::update_reserved_admin_media(
-        &state, &registry, &user, "media_documents", row.id, plan(), &storage,
-        &ledger, now, 600, DetachedMediaPolicy::Retain, project_json, build,
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        row.id,
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        project_json,
+        build,
     )
     .await
     .unwrap();
@@ -535,13 +564,29 @@ async fn contract(url: &str) {
         .await
         .unwrap();
     let replacement = bind_media(
-        owner, owner, &OwnerAccess, &policy,
-        &[MediaField::file("file").existing(admin_media).upload("note.txt", None, b"data")],
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file")
+            .existing(admin_media)
+            .upload("note.txt", None, b"data")],
     )
     .unwrap();
     let failed = fexu::admin::update_reserved_admin_media(
-        &state, &registry, &user, "media_documents", row.id, replacement, &storage,
-        &ledger, now, 600, DetachedMediaPolicy::Retain, project_json, build,
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        row.id,
+        replacement,
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        project_json,
+        build,
     )
     .await
     .unwrap_err();
