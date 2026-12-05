@@ -39,7 +39,10 @@ pub use relations::{
     bulk_targets, current_members, lookup_page, page_membership, posted_members, replace_links,
     scoped_membership, shape_of, LookupPage, RelationShape,
 };
-pub use reserved_media::{update_reserved_admin_media, AdminMediaError};
+pub use reserved_media::{
+    create_reserved_admin_media, delete_reserved_admin_media, update_reserved_admin_media,
+    AdminMediaError,
+};
 pub use views::{
     AdminView, ExtensionError, UploadedFile, ViewHandler, ViewOutcome, ViewPage, ViewQuery,
     ViewRequest,

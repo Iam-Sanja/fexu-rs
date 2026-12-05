@@ -143,3 +143,5 @@ Call the generated `DocumentForm::from_submit_with_media(values, context, actor,
 For multipart submissions, use `read_media_parts` followed by the generated `from_multipart` method. Pass trusted MediaField definitions without incoming bytes or clear flags; the binder extracts those from the allowed request parts. It rejects unexpected parts and conflicting clear/upload controls before staging. The application still verifies CSRF, authorization and current model state. See the [storage guide](storage.md).
 
 Custom admin handlers may pass a validated reserved media plan to `fexu::admin::update_reserved_admin_media`. This opt-in update adapter applies admin permissions and field restrictions and writes the audit event in the model/ledger transaction. It does not replace built-in admin routes. See the [storage guide](storage.md) for caller obligations.
+
+The opt-in admin create and delete adapters complement the update adapter; see the [storage guide](storage.md) for the transactional contracts and caller obligations.

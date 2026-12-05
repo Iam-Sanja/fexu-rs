@@ -560,6 +560,84 @@ async fn contract(url: &str) {
         .await
         .unwrap();
     assert_eq!(events.len(), 1);
+    let create_body = |bound: &[BoundMedia]| {
+        let mut body = fexu::serde_json::Map::new();
+        body.insert("owner".into(), fexu::serde_json::json!(owner));
+        body.insert(
+            "file".into(),
+            fexu::serde_json::json!(bound[0].media.unwrap().id),
+        );
+        Ok(body)
+    };
+    let (created, report) = fexu::admin::create_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        project_json,
+        create_body,
+    )
+    .await
+    .unwrap();
+    let created: MediaDocument = fexu::serde_json::from_value(created).unwrap();
+    let created_media = report.bound[0].media.unwrap();
+    assert_eq!(created.file, Some(created_media.id));
+    assert_eq!(
+        ledger.upload_state(created_media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
+    let previous = project(&created);
+    let stale = vec![BoundMedia {
+        field: "file".into(),
+        media: None,
+    }];
+    assert!(fexu::admin::delete_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        created.id,
+        &stale,
+        project_json,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .is_err());
+    let detached = fexu::admin::delete_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        created.id,
+        &previous,
+        project_json,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .unwrap();
+    assert_eq!(detached, vec![created_media]);
+    assert!(MediaDocument::get(&db, created.id).await.unwrap().is_none());
+    assert_eq!(
+        ledger.upload_state(created_media).await.unwrap(),
+        Some(UploadState::Abandoned)
+    );
+    assert_eq!(
+        storage.read(owner, created_media.id).await.unwrap().1,
+        b"data"
+    );
+    let events = db
+        .query_all(Statement::from_string(
+            backend,
+            format!("SELECT id FROM {}", fexu::auth::ADMIN_AUDIT),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 3);
     // Removing the audit table forces a real DB error, independent of runtime threads.
     db.execute_unprepared(&format!("DROP TABLE {}", fexu::auth::ADMIN_AUDIT))
         .await
@@ -603,6 +681,51 @@ async fn contract(url: &str) {
     assert_eq!(
         MediaDocument::get(&db, row.id).await.unwrap().unwrap().file,
         Some(admin_media.id)
+    );
+    let previous = project(&MediaDocument::get(&db, row.id).await.unwrap().unwrap());
+    assert!(fexu::admin::delete_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        row.id,
+        &previous,
+        project_json,
+        DetachedMediaPolicy::Cleanup,
+    )
+    .await
+    .is_err());
+    assert_eq!(
+        MediaDocument::get(&db, row.id).await.unwrap().unwrap().file,
+        Some(admin_media.id)
+    );
+    assert_eq!(
+        ledger.upload_state(admin_media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
+    let failed = fexu::admin::create_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        project_json,
+        create_body,
+    )
+    .await
+    .unwrap_err();
+    let fexu::admin::AdminMediaError::Save(ReservedMediaFinishError::Save(error)) = failed else {
+        panic!("expected create audit failure");
+    };
+    assert!(matches!(error.failure, ReferencedSaveFailure::Model(_)));
+    assert_eq!(error.candidates.len(), 1);
+    assert_eq!(
+        ledger.upload_state(error.candidates[0]).await.unwrap(),
+        Some(UploadState::Staged)
     );
     drop(state);
     drop(ledger);
