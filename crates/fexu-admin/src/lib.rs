@@ -23,6 +23,7 @@ mod project;
 mod registry;
 mod relations;
 mod rendering;
+mod reserved_media;
 mod views;
 mod widgets;
 
@@ -42,6 +43,7 @@ pub use views::{
     AdminView, ExtensionError, UploadedFile, ViewHandler, ViewOutcome, ViewPage, ViewQuery,
     ViewRequest,
 };
+pub use reserved_media::{update_reserved_admin_media, AdminMediaError};
 pub use widgets::{AdminWidget, WidgetKind};
 
 pub fn mount(
