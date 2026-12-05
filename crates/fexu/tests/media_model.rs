@@ -471,8 +471,9 @@ async fn contract(url: &str) {
     // Custom admin updates use the existing registry and audit transaction.
     fexu::auth::apply_migrations(&db).await.unwrap();
     let auth = fexu::auth::AuthService::new(db.clone(), fexu::auth::AuthConfig::development());
+    let test_password = Uuid::new_v4().to_string();
     let account = auth
-        .create_user("media-admin@example.test", "Test-password-123!", true, true)
+        .create_user("media-admin@example.test", &test_password, true, true)
         .await
         .unwrap();
     let user = fexu::auth::AuthUser {
