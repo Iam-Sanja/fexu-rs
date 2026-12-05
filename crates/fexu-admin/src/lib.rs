@@ -23,6 +23,7 @@ mod project;
 mod registry;
 mod relations;
 mod rendering;
+mod reserved_media;
 mod views;
 mod widgets;
 
@@ -38,6 +39,7 @@ pub use relations::{
     bulk_targets, current_members, lookup_page, page_membership, posted_members, replace_links,
     scoped_membership, shape_of, LookupPage, RelationShape,
 };
+pub use reserved_media::{update_reserved_admin_media, AdminMediaError};
 pub use views::{
     AdminView, ExtensionError, UploadedFile, ViewHandler, ViewOutcome, ViewPage, ViewQuery,
     ViewRequest,

@@ -15,7 +15,11 @@ use fexu::uuid::Uuid;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
-#[fexu(table = "media_documents")]
+#[fexu(
+    table = "media_documents",
+    admin = true,
+    permissions = "media_documents"
+)]
 struct MediaDocument {
     #[field(primary_key, auto)]
     id: Uuid,
@@ -464,6 +468,143 @@ async fn contract(url: &str) {
     tx.rollback().await.unwrap();
     assert!(MediaDocument::get(&db, invalid.id).await.unwrap().is_some());
 
+    // Custom admin updates use the existing registry and audit transaction.
+    fexu::auth::apply_migrations(&db).await.unwrap();
+    let auth = fexu::auth::AuthService::new(db.clone(), fexu::auth::AuthConfig::development());
+    let test_password = Uuid::new_v4().to_string();
+    let account = auth
+        .create_user("media-admin@example.test", &test_password, true, true)
+        .await
+        .unwrap();
+    let user = fexu::auth::AuthUser {
+        id: account.id,
+        email: account.email,
+        is_active: true,
+        is_staff: true,
+        is_superuser: true,
+        session_id: Uuid::new_v4(),
+    };
+    let state = fexu::auth::AppState {
+        db: db.clone(),
+        auth: Some(auth),
+        mail: None,
+    };
+    let registry = fexu::admin::AdminRegistry::new().add::<MediaDocument>();
+    let row = MediaDocument::create(&db, MediaDocumentCreate { owner, file: None })
+        .await
+        .unwrap();
+    let project_json = |value: &fexu::serde_json::Value| {
+        let row: MediaDocument = fexu::serde_json::from_value(value.clone()).unwrap();
+        project(&row)
+    };
+    let build = |_: &fexu::serde_json::Value, bound: &[BoundMedia]| {
+        let mut body = fexu::serde_json::Map::new();
+        body.insert(
+            "file".into(),
+            fexu::serde_json::json!(bound[0].media.unwrap().id),
+        );
+        Ok(body)
+    };
+    let mut denied = user.clone();
+    denied.is_staff = false;
+    assert!(matches!(
+        fexu::admin::update_reserved_admin_media(
+            &state,
+            &registry,
+            &denied,
+            "media_documents",
+            row.id,
+            plan(),
+            &storage,
+            &ledger,
+            now,
+            600,
+            DetachedMediaPolicy::Retain,
+            project_json,
+            build,
+        )
+        .await,
+        Err(fexu::admin::AdminMediaError::Access(FexuError::Forbidden))
+    ));
+    let (_, admin_report) = fexu::admin::update_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        row.id,
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        project_json,
+        build,
+    )
+    .await
+    .unwrap();
+    let admin_media = admin_report.bound[0].media.unwrap();
+    assert_eq!(
+        MediaDocument::get(&db, row.id).await.unwrap().unwrap().file,
+        Some(admin_media.id)
+    );
+    assert_eq!(
+        ledger.upload_state(admin_media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
+    let events = db
+        .query_all(Statement::from_string(
+            backend,
+            format!("SELECT id FROM {}", fexu::auth::ADMIN_AUDIT),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(events.len(), 1);
+    // Removing the audit table forces a real DB error, independent of runtime threads.
+    db.execute_unprepared(&format!("DROP TABLE {}", fexu::auth::ADMIN_AUDIT))
+        .await
+        .unwrap();
+    let replacement = bind_media(
+        owner,
+        owner,
+        &OwnerAccess,
+        &policy,
+        &[MediaField::file("file")
+            .existing(admin_media)
+            .upload("note.txt", None, b"data")],
+    )
+    .unwrap();
+    let failed = fexu::admin::update_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        row.id,
+        replacement,
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        project_json,
+        build,
+    )
+    .await
+    .unwrap_err();
+    let fexu::admin::AdminMediaError::Save(ReservedMediaFinishError::Save(error)) = failed else {
+        panic!("expected audit failure");
+    };
+    assert!(matches!(error.failure, ReferencedSaveFailure::Model(_)));
+    assert_eq!(error.candidates.len(), 1);
+    assert_eq!(
+        ledger.upload_state(error.candidates[0]).await.unwrap(),
+        Some(UploadState::Staged)
+    );
+    assert_eq!(
+        MediaDocument::get(&db, row.id).await.unwrap().unwrap().file,
+        Some(admin_media.id)
+    );
+    drop(state);
     drop(ledger);
     db.close().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();

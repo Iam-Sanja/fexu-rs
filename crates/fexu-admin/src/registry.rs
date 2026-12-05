@@ -70,6 +70,15 @@ pub trait ManagedModel: Send + Sync {
         user: &AuthUser,
     ) -> Result<DeleteOutcome, FexuError>;
     fn object_allows(&self, user: &AuthUser, action: &str, record: &Value) -> bool;
+    /// Lock an existing scoped row on the supplied transaction.
+    async fn lock_in(
+        &self,
+        _tx: &DatabaseTransaction,
+        _id: uuid::Uuid,
+        _scope: &QueryScope,
+    ) -> Result<(), FexuError> {
+        Err(FexuError::Forbidden)
+    }
     async fn read_in(
         &self,
         tx: &DatabaseTransaction,
@@ -973,6 +982,23 @@ where
     fn object_allows(&self, _user: &AuthUser, _action: &str, _record: &Value) -> bool {
         true
     }
+    async fn lock_in(
+        &self,
+        tx: &DatabaseTransaction,
+        id: uuid::Uuid,
+        scope: &QueryScope,
+    ) -> Result<(), FexuError> {
+        use fexu_db::{col, ModelQuery};
+        let locked = M::query()
+            .filter(col("id").eq(id))
+            .scope(scope.clone())
+            .lock_existing(tx)
+            .await?;
+        if locked.rows != 1 {
+            return Err(FexuError::NotFound);
+        }
+        Ok(())
+    }
     async fn read_in(
         &self,
         tx: &DatabaseTransaction,
@@ -1134,6 +1160,23 @@ where
             "delete" => P::can_delete(user, &model),
             _ => false,
         }
+    }
+    async fn lock_in(
+        &self,
+        tx: &DatabaseTransaction,
+        id: uuid::Uuid,
+        scope: &QueryScope,
+    ) -> Result<(), FexuError> {
+        use fexu_db::{col, ModelQuery};
+        let locked = M::query()
+            .filter(col("id").eq(id))
+            .scope(scope.clone())
+            .lock_existing(tx)
+            .await?;
+        if locked.rows != 1 {
+            return Err(FexuError::NotFound);
+        }
+        Ok(())
     }
     async fn read_in(
         &self,

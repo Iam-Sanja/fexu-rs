@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add opt-in reserved media updates for custom admin handlers, with scoped row locking, admin field checks and transactional audit.
 - Add derived multipart binding with trusted media definitions and strict part and clear-control validation.
 - Add explicit derived model form media allowlists and combined scalar/media validation before reserved staging.
 - Add scoped transactional generated-model deletion with exact previous media binding checks, reference detachment and opt-in cleanup admission.
