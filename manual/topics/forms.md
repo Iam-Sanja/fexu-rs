@@ -139,3 +139,5 @@ struct DocumentForm {
 ```
 
 Call the generated `DocumentForm::from_submit_with_media(values, context, actor, owner, access, policy, media_fields)` to obtain the validated scalar form and UploadPlan before any upload is staged. Media columns are separate from scalar fields and must be writable UUID model columns. The application supplies exactly one trusted MediaField per declared column, including current references and access restrictions. Use the reserved save adapter for persistence. See the [storage guide](storage.md) for authorization, multipart handling and recovery obligations.
+
+For multipart submissions, use `read_media_parts` followed by the generated `from_multipart` method. Pass trusted MediaField definitions without incoming bytes or clear flags; the binder extracts those from the allowed request parts. It rejects unexpected parts and conflicting clear/upload controls before staging. The application still verifies CSRF, authorization and current model state. See the [storage guide](storage.md).
