@@ -133,12 +133,9 @@ async fn contract(url: &str) {
          --bound\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\n\
          Content-Type: text/plain\r\n\r\ndata\r\n--bound--\r\n"
     );
-    let parts = fexu::forms::read_media_parts(
-        "multipart/form-data; boundary=bound",
-        body.as_bytes(),
-        4096,
-    )
-    .unwrap();
+    let parts =
+        fexu::forms::read_media_parts("multipart/form-data; boundary=bound", body.as_bytes(), 4096)
+            .unwrap();
     let plan = || {
         MediaDocumentForm::from_multipart(
             &parts,
