@@ -68,7 +68,8 @@ where
                 .read_in(tx, id, &scope)
                 .await?
                 .ok_or(FexuError::NotFound)?;
-            if model.policy_bound() && !user.is_superuser
+            if model.policy_bound()
+                && !user.is_superuser
                 && !model.object_allows(user, "update", &current)
             {
                 return Err(FexuError::NotFound);
@@ -80,11 +81,13 @@ where
             let fields = registry.field_slice(model.meta());
             http::reject_locked(fields, &body, false).map_err(FexuError::Validation)?;
             if body.keys().any(|key| {
-                !fields.iter().any(|field| {
-                    field.name == key && !audit::concealed(field)
-                }) || !model.field_contracts().iter().any(|contract| {
-                    contract.column == key && contract.in_update
-                })
+                !fields
+                    .iter()
+                    .any(|field| field.name == key && !audit::concealed(field))
+                    || !model
+                        .field_contracts()
+                        .iter()
+                        .any(|contract| contract.column == key && contract.in_update)
             }) {
                 return Err(FexuError::Forbidden);
             }
@@ -102,11 +105,7 @@ where
                     record_id: id.to_string(),
                     action: "update".into(),
                     outcome: "ok".into(),
-                    summary: audit::change_summary(
-                        model.meta(),
-                        Some(&current),
-                        Some(&updated),
-                    ),
+                    summary: audit::change_summary(model.meta(), Some(&current), Some(&updated)),
                     operation_id: None,
                 },
             )
