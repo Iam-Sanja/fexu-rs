@@ -319,10 +319,7 @@ pub fn bind_media_parts<'a>(
     }
     let mut fields = Vec::new();
     for definition in definitions {
-        if !media.contains(&definition.name)
-            || definition.incoming.is_some()
-            || definition.clear
-        {
+        if !media.contains(&definition.name) || definition.incoming.is_some() || definition.clear {
             errors.push(definition.name, "validation.upload");
             continue;
         }
@@ -347,7 +344,12 @@ pub fn bind_media_parts<'a>(
         });
     }
     for name in media {
-        if definitions.iter().filter(|field| field.name == *name).count() != 1 {
+        if definitions
+            .iter()
+            .filter(|field| field.name == *name)
+            .count()
+            != 1
+        {
             errors.push(*name, "validation.upload");
         }
     }
