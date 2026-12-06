@@ -731,9 +731,11 @@ impl AdminRegistry {
                 });
                 if !valid
                     || self.models.iter().any(|parent| {
-                        parent.meta().inlines.iter().any(|inline| {
-                            inline.child_table == model.descriptor().table
-                        })
+                        parent
+                            .meta()
+                            .inlines
+                            .iter()
+                            .any(|inline| inline.child_table == model.descriptor().table)
                     })
                 {
                     return Err(ExtensionError::new(
