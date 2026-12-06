@@ -498,7 +498,9 @@ async fn contract(url: &str) {
     let registry = registry.configure(checked).unwrap().seal().unwrap();
     assert_eq!(registry.reserved_media_fields("media_documents"), &["file"]);
     let model = registry.find("media_documents").unwrap();
-    assert!(registry.actions_for(model.meta(), model.columns()).is_empty());
+    assert!(registry
+        .actions_for(model.meta(), model.columns())
+        .is_empty());
     let row = MediaDocument::create(&db, MediaDocumentCreate { owner, file: None })
         .await
         .unwrap();
