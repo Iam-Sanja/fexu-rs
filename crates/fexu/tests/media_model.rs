@@ -490,6 +490,17 @@ async fn contract(url: &str) {
         mail: None,
     };
     let registry = fexu::admin::AdminRegistry::new().add::<MediaDocument>();
+    let model = registry.find("media_documents").unwrap();
+    let checked = fexu::admin::ModelAdmin::new("media_documents")
+        .reserved_media(&["file"])
+        .check(model.meta(), model.columns())
+        .unwrap();
+    let registry = registry.configure(checked).unwrap().seal().unwrap();
+    assert_eq!(registry.reserved_media_fields("media_documents"), &["file"]);
+    let model = registry.find("media_documents").unwrap();
+    assert!(registry
+        .actions_for(model.meta(), model.columns())
+        .is_empty());
     let row = MediaDocument::create(&db, MediaDocumentCreate { owner, file: None })
         .await
         .unwrap();

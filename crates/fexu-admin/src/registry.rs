@@ -695,6 +695,15 @@ impl AdminRegistry {
             .map(|(_, code)| *code)
     }
 
+    /// Declared media columns, including unsealed configuration for fail-closed writes.
+    pub fn reserved_media_fields(&self, key: &str) -> &[&'static str] {
+        self.configured
+            .iter()
+            .find(|item| item.key() == key)
+            .map(crate::configure::CheckedModelAdmin::reserved_media)
+            .unwrap_or_default()
+    }
+
     fn check_configured(&self) -> Result<(), ExtensionError> {
         for item in &self.configured {
             let Some(model) = self
@@ -707,6 +716,34 @@ impl AdminRegistry {
                     "The configured model is not registered.",
                 ));
             };
+            if !item.reserved_media().is_empty() {
+                let valid = item.reserved_media().iter().all(|name| {
+                    model.columns().iter().any(|column| {
+                        column.name == *name
+                            && column.kind == fexu_core::ColumnKind::Uuid
+                            && !column.primary_key
+                            && column.foreign_table.is_none()
+                    }) && model.meta().fields.iter().any(|field| {
+                        field.name == *name && !field.readonly && !crate::audit::concealed(field)
+                    }) && model.field_contracts().iter().any(|contract| {
+                        contract.column == *name && contract.in_create && contract.in_update
+                    })
+                });
+                if !valid
+                    || self.models.iter().any(|parent| {
+                        parent
+                            .meta()
+                            .inlines
+                            .iter()
+                            .any(|inline| inline.child_table == model.descriptor().table)
+                    })
+                {
+                    return Err(ExtensionError::new(
+                        "admin.media",
+                        "Reserved media fields require writable UUID contracts and cannot be inline children.",
+                    ));
+                }
+            }
             let tables = self
                 .models
                 .iter()
@@ -816,6 +853,9 @@ impl AdminRegistry {
     }
 
     pub fn actions_for(&self, meta: &AdminModelMeta, columns: &[ColumnSpec]) -> Vec<AdminAction> {
+        if !self.reserved_media_fields(meta.key).is_empty() {
+            return Vec::new();
+        }
         actions::for_model(meta, columns, &self.actions)
     }
 
