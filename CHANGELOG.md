@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add checked reserved media UUID declarations that disable ordinary native admin model writes pending lifecycle-aware routes.
 - Extend opt-in reserved admin media writes with transactional create and delete adapters, including audit rollback and detached cleanup admission.
 - Add opt-in reserved media updates for custom admin handlers, with scoped row locking, admin field checks and transactional audit.
 - Add derived multipart binding with trusted media definitions and strict part and clear-control validation.

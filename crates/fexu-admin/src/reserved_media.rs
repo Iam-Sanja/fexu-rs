@@ -54,7 +54,7 @@ where
     let model = registry
         .find(model_key)
         .ok_or(AdminMediaError::Access(FexuError::NotFound))?;
-    http::gate(state, registry, user, model.as_ref(), "update")
+    http::reserved_gate(state, registry, user, model.as_ref(), "update")
         .await
         .map_err(AdminMediaError::Access)?;
     let scope = http::access_scope(model.as_ref(), user, true);
@@ -150,7 +150,7 @@ where
     let model = registry
         .find(model_key)
         .ok_or(AdminMediaError::Access(FexuError::NotFound))?;
-    http::gate(state, registry, user, model.as_ref(), "create")
+    http::reserved_gate(state, registry, user, model.as_ref(), "create")
         .await
         .map_err(AdminMediaError::Access)?;
     finish_reserved_media(
@@ -232,7 +232,7 @@ where
         return Err(FexuError::Forbidden);
     }
     let model = registry.find(model_key).ok_or(FexuError::NotFound)?;
-    http::gate(state, registry, user, model.as_ref(), "delete").await?;
+    http::reserved_gate(state, registry, user, model.as_ref(), "delete").await?;
     let scope = http::access_scope(model.as_ref(), user, true);
     let tx = state.db.begin().await.map_err(FexuError::database)?;
     let result = async {
