@@ -732,7 +732,7 @@ impl AdminRegistry {
                 if !valid
                     || self.models.iter().any(|parent| {
                         parent.meta().inlines.iter().any(|inline| {
-                            inline.child_key == item.key()
+                            inline.child_table == model.descriptor().table
                         })
                     })
                 {
