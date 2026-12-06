@@ -37,6 +37,7 @@ pub struct ModelAdmin {
     per_page: Option<u16>,
     links: Vec<ManyLink>,
     list_editable: Vec<&'static str>,
+    reserved_media: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +100,7 @@ pub struct CheckedModelAdmin {
     list_order: Option<Vec<&'static str>>,
     filter_order: Option<Vec<&'static str>>,
     list_editable: Vec<&'static str>,
+    reserved_media: Vec<&'static str>,
 }
 
 impl ModelAdmin {
@@ -118,12 +120,21 @@ impl ModelAdmin {
             per_page: None,
             links: Vec::new(),
             list_editable: Vec::new(),
+            reserved_media: Vec::new(),
         }
     }
 
     /// Fields that can be edited and saved individually in the list.
     pub fn list_editable(mut self, fields: &'static [&'static str]) -> Self {
         self.list_editable = fields.to_vec();
+        self
+    }
+
+    /// Declare UUID media reference fields managed by reserved media handlers.
+    ///
+    /// Built-in model writes are disabled until lifecycle-aware routes exist.
+    pub fn reserved_media(mut self, fields: &'static [&'static str]) -> Self {
+        self.reserved_media = fields.to_vec();
         self
     }
 
@@ -378,6 +389,27 @@ impl ModelAdmin {
             }
             list_editable.push(*name);
         }
+        let mut reserved_media = Vec::new();
+        for name in &self.reserved_media {
+            let allowed = ident(name)
+                && !reserved_media.contains(name)
+                && fields.iter().any(|field| {
+                    field.name == *name && !field.readonly && !crate::audit::concealed(field)
+                })
+                && columns.iter().any(|column| {
+                    column.name == *name
+                        && column.kind == ColumnKind::Uuid
+                        && !column.primary_key
+                        && column.foreign_table.is_none()
+                });
+            if !allowed {
+                return Err(error(
+                    "admin.media",
+                    format!("`{name}` is not a unique writable media UUID field."),
+                ));
+            }
+            reserved_media.push(*name);
+        }
         Ok(CheckedModelAdmin {
             key: self.key,
             fields,
@@ -392,6 +424,7 @@ impl ModelAdmin {
             list_order: self.list_display,
             filter_order: self.filters,
             list_editable,
+            reserved_media,
         })
     }
 }
@@ -440,6 +473,10 @@ impl CheckedModelAdmin {
     /// Declared list order. `None` preserves the order of model fields.
     pub(crate) fn list_order(&self) -> Option<&[&'static str]> {
         self.list_order.as_deref()
+    }
+
+    pub(crate) fn reserved_media(&self) -> &[&'static str] {
+        &self.reserved_media
     }
 
     pub(crate) fn list_editable(&self) -> &[&'static str] {
@@ -875,6 +912,42 @@ mod tests {
         let gap = super::relation_targets_registered(&columns(), &["notes"]);
         assert!(gap.unwrap_err().contains("users"));
         super::relation_targets_registered(&columns(), &["notes", "users"]).unwrap();
+    }
+
+    #[test]
+    fn reserved_media_requires_unique_visible_writable_uuid_fields() {
+        let mut cols = columns();
+        cols.iter_mut()
+            .find(|column| column.name == "body")
+            .unwrap()
+            .kind = ColumnKind::Uuid;
+        let checked = ModelAdmin::new("notes")
+            .reserved_media(&["body"])
+            .check(&meta(), &cols)
+            .unwrap();
+        assert_eq!(checked.reserved_media(), &["body"]);
+        for names in [
+            &["title"][..],
+            &["id"][..],
+            &["secret"][..],
+            &["owner_id"][..],
+            &["missing"][..],
+            &["body", "body"][..],
+        ] {
+            assert_eq!(
+                ModelAdmin::new("notes")
+                    .reserved_media(names)
+                    .check(&meta(), &cols)
+                    .unwrap_err()
+                    .code,
+                "admin.media"
+            );
+        }
+        assert!(ModelAdmin::new("notes")
+            .reserved_media(&["body"])
+            .readonly(&["body"])
+            .check(&meta(), &cols)
+            .is_err());
     }
 
     #[test]
