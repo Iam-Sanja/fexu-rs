@@ -88,7 +88,7 @@ async fn admin_request(
 }
 
 async fn reserved_admin_http_boundary(
-    db: &fexu::db::DatabaseConnection,
+    db: &fexu::db::database::DatabaseConnection,
     auth: &fexu::auth::AuthService,
     registry: fexu::admin::AdminRegistry,
     password: &str,
@@ -121,8 +121,20 @@ async fn reserved_admin_http_boundary(
         ("DELETE", format!("{api}/{id}"), json, String::new(), 403),
         ("POST", format!("{html}/new"), form, fields.clone(), 403),
         ("POST", format!("{html}/{id}"), form, fields, 403),
-        ("POST", format!("{html}/{id}/delete"), form, String::new(), 404),
-        ("POST", format!("{html}/bulk"), form, format!("action=delete&ids={id}"), 422),
+        (
+            "POST",
+            format!("{html}/{id}/delete"),
+            form,
+            String::new(),
+            404,
+        ),
+        (
+            "POST",
+            format!("{html}/bulk"),
+            form,
+            format!("action=delete&ids={id}"),
+            422,
+        ),
     ] {
         let status = admin_request(port, method, path.clone(), &session, content_type, body).await;
         assert_eq!(status, expected, "{method} {path}");
