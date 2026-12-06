@@ -63,6 +63,15 @@ async fn admin_request(
     content_type: &'static str,
     body: String,
 ) -> u16 {
+    let body = if content_type == "application/x-www-form-urlencoded" && method == "POST" {
+        if body.is_empty() {
+            format!("csrf_token={}", session.csrf_token)
+        } else {
+            format!("{body}&csrf_token={}", session.csrf_token)
+        }
+    } else {
+        body
+    };
     let headers = format!(
         "Cookie: fexu_session={}\r\nx-csrf-token: {}\r\n",
         session.token, session.csrf_token
