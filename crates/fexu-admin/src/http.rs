@@ -862,6 +862,19 @@ pub(crate) async fn gate(
     model: &dyn ManagedModel,
     action: &str,
 ) -> Result<(), FexuError> {
+    if action != "read" && !registry.reserved_media_fields(model.meta().key).is_empty() {
+        return Err(FexuError::Forbidden);
+    }
+    reserved_gate(state, registry, user, model, action).await
+}
+
+pub(crate) async fn reserved_gate(
+    state: &AppState,
+    registry: &AdminRegistry,
+    user: &AuthUser,
+    model: &dyn ManagedModel,
+    action: &str,
+) -> Result<(), FexuError> {
     if model.descriptor().requires_object_policy && !model.policy_bound() {
         return Err(FexuError::Denied(
             "object policy is not bound; call add_policy".into(),
