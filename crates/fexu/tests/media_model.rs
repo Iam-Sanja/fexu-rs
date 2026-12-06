@@ -88,7 +88,7 @@ async fn admin_request(
 }
 
 async fn reserved_admin_http_boundary(
-    db: &fexu::db::database::DatabaseConnection,
+    db: &fexu::db::driver::DatabaseConnection,
     auth: &fexu::auth::AuthService,
     registry: fexu::admin::AdminRegistry,
     password: &str,
