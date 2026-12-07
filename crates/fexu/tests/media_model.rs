@@ -158,7 +158,15 @@ async fn reserved_admin_http_boundary(
     let draft = location.unwrap();
     assert!(draft.starts_with(&format!("{html}/bulk/")));
     assert_eq!(
-        admin_request(old_port, "GET", draft.clone(), &session, form, String::new()).await,
+        admin_request(
+            old_port,
+            "GET",
+            draft.clone(),
+            &session,
+            form,
+            String::new()
+        )
+        .await,
         200
     );
     old_server.abort();
