@@ -55,6 +55,107 @@ fn payload(row: &MediaDocument, bound: &[BoundMedia]) -> Result<MediaDocumentUpd
     })
 }
 
+async fn admin_request(
+    port: u16,
+    method: &'static str,
+    path: String,
+    session: &fexu::auth::IssuedSession,
+    content_type: &'static str,
+    body: String,
+) -> u16 {
+    let body = if content_type == "application/x-www-form-urlencoded" && method == "POST" {
+        if body.is_empty() {
+            format!("csrf_token={}", session.csrf_token)
+        } else {
+            format!("{body}&csrf_token={}", session.csrf_token)
+        }
+    } else {
+        body
+    };
+    let headers = format!(
+        "Cookie: fexu_session={}\r\nx-csrf-token: {}\r\n",
+        session.token, session.csrf_token
+    );
+    tokio::task::spawn_blocking(move || {
+        use std::io::{BufRead, BufReader, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .unwrap();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut status = String::new();
+        BufReader::new(stream).read_line(&mut status).unwrap();
+        status.split_whitespace().nth(1).unwrap().parse().unwrap()
+    })
+    .await
+    .unwrap()
+}
+
+async fn reserved_admin_http_boundary(
+    db: &fexu::db::driver::DatabaseConnection,
+    auth: &fexu::auth::AuthService,
+    registry: fexu::admin::AdminRegistry,
+    password: &str,
+    row: &MediaDocument,
+) {
+    let session = auth
+        .login("media-admin@example.test", password, "127.0.0.1")
+        .await
+        .unwrap();
+    let app = fexu::App::new(db.clone())
+        .with_auth(auth.clone())
+        .with_admin(registry);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
+    let count = MediaDocument::list(db).await.unwrap().data.len();
+    let json = "application/json";
+    let form = "application/x-www-form-urlencoded";
+    let api = "/admin/api/models/media_documents/records";
+    let html = "/admin/models/media_documents";
+    let id = row.id;
+    let forged = Uuid::new_v4();
+    let payload = fexu::serde_json::json!({"owner": row.owner, "file": forged}).to_string();
+    let fields = format!("owner={}&file={forged}", row.owner);
+    for (method, path, content_type, body, expected) in [
+        ("GET", api.to_owned(), json, String::new(), 200),
+        ("GET", format!("{api}/{id}"), json, String::new(), 200),
+        ("POST", api.to_owned(), json, payload.clone(), 403),
+        ("PATCH", format!("{api}/{id}"), json, payload, 403),
+        ("DELETE", format!("{api}/{id}"), json, String::new(), 403),
+        ("POST", format!("{html}/new"), form, fields.clone(), 403),
+        ("POST", format!("{html}/{id}"), form, fields, 403),
+        (
+            "POST",
+            format!("{html}/{id}/delete"),
+            form,
+            String::new(),
+            404,
+        ),
+        (
+            "POST",
+            format!("{html}/bulk"),
+            form,
+            format!("action=delete&ids={id}"),
+            422,
+        ),
+    ] {
+        let status = admin_request(port, method, path.clone(), &session, content_type, body).await;
+        assert_eq!(status, expected, "{method} {path}");
+    }
+    let unchanged = MediaDocument::get(db, id).await.unwrap().unwrap();
+    assert_eq!(unchanged.owner, row.owner);
+    assert_eq!(unchanged.file, row.file);
+    assert_eq!(MediaDocument::list(db).await.unwrap().data.len(), count);
+    server.abort();
+    let _ = server.await;
+}
+
 async fn contract(url: &str) {
     let db = fexu::db::connect(url).await.unwrap();
     let backend = db.get_database_backend();
@@ -504,6 +605,14 @@ async fn contract(url: &str) {
     let row = MediaDocument::create(&db, MediaDocumentCreate { owner, file: None })
         .await
         .unwrap();
+    reserved_admin_http_boundary(
+        &db,
+        state.auth.as_ref().unwrap(),
+        registry.clone(),
+        &test_password,
+        &row,
+    )
+    .await;
     let project_json = |value: &fexu::serde_json::Value| {
         let row: MediaDocument = fexu::serde_json::from_value(value.clone()).unwrap();
         project(&row)
