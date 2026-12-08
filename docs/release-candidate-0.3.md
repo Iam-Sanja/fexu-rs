@@ -41,3 +41,5 @@ The first CI slice extends the existing fullstack fixture to the actual registry
 - [ ] Obtain explicit maintainer approval before creating or publishing a release. Preserve the v0.2.0 tag. No release/tag is created by this plan.
 
 See [roadmap](roadmap.md), [release policy](crates-io-release.md) and [documentation maintenance](documentation-maintenance.md).
+
+Security gate (2026-12-08): Cargo audit reported RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 in `serde_json` 1.0.154. The development workspace minimum and lockfile are updated to 1.0.157; locked builds, MSRV and audit verification remain required. No advisory exemption or published release is implied.

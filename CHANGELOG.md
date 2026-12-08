@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Raise the workspace `serde_json` minimum and lockfile to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+
 - Hide native list editing for reserved-media models while retaining the server-side write guard.
 
 - Add checked reserved media UUID declarations that disable ordinary native admin model writes pending lifecycle-aware routes.

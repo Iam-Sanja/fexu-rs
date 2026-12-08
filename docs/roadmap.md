@@ -74,3 +74,5 @@ Each workstream needs its own API, security and multi-backend review. The releas
 - Update `CHANGELOG.md` and the roadmap when features are added, removed, fixed, deferred or verified. Do not mark future work shipped until tested and merged.
 - Coordinate all 16 workspace crate versions, internal dependencies, lockfile and generator dependency pins on every version change; running code on GitHub does not imply that prerelease crates were published.
 - GitHub Pages tracks the current `main` manual after relevant docs merges; the immutable `v0.2.0` manual remains in the release tag.
+
+Security gate (2026-12-08): Cargo audit reported RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 in `serde_json` 1.0.154. The development workspace minimum and lockfile are updated to 1.0.157; locked builds, MSRV and audit verification remain required. No advisory exemption or published release is implied.

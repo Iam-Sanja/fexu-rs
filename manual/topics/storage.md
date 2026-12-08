@@ -243,3 +243,5 @@ PR #338 passed CI and CodeQL. The shared SQLite/PostgreSQL contract now also inc
 The next shared contract also stages a real bulk deletion under the ordinary registry, then restarts the HTTP router with the reserved-media declaration using the same session and database. It checks that the old confirmation cannot be displayed or applied, and that new/edit form draft endpoints reject writes. PR #340 passed all 19 checks; the test does not claim that separate concurrently running registries are protected.
 
 Reserved-media models suppress native list editing even when scalar list-edit fields are configured. Ordinary models retain their configured list editing. The row-write endpoint remains blocked. The shared SQLite/PostgreSQL regression checks rendering and a forged row submission; CI verification is pending.
+
+Development dependency maintenance: `serde_json` 1.0.157 is the new workspace minimum for three reported JSON parser/validation advisories; the locked build and audit must pass before this change is accepted. This does not change the media API or published 0.2.0 artifacts.
