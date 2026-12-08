@@ -44,4 +44,6 @@ See [roadmap](roadmap.md), [release policy](crates-io-release.md) and [documenta
 
 Security gate (2026-12-08): Cargo audit reported RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 in `serde_json` 1.0.154. The development workspace minimum and lockfile are updated to 1.0.157; locked builds, MSRV and audit passed all 19 checks in #341. No advisory exemption or published release is implied.
 
-Dependency maintenance: replace yanked `sha2` 0.11.2 and `pin-project-lite` 0.2.17 with 0.11.3 and 0.2.19. Registry metadata confirms unchanged normal dependency requirements and Rust minimums within 1.89. Locked builds, MSRV and audit verification are pending; the remaining unmaintained dependency warnings require separate review.
+Dependency maintenance: replace yanked `sha2` 0.11.2 and `pin-project-lite` 0.2.17 with 0.11.3 and 0.2.19. Registry metadata confirms unchanged normal dependency requirements and Rust minimums within 1.89. All 19 checks passed in #342, including locked builds, MSRV and audit; the remaining unmaintained dependency warnings require separate review.
+
+Reserved-media model-list create links now use the same gate as the native create route. Ordinary model creation remains available; shared HTTP rendering regression is pending CI.

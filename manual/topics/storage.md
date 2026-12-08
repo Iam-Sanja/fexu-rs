@@ -246,4 +246,6 @@ Reserved-media models suppress native list editing even when scalar list-edit fi
 
 Development dependency maintenance: `serde_json` 1.0.157 is the new workspace minimum for three reported JSON parser/validation advisories; the locked build and audit passed in #341. This does not change the media API or published 0.2.0 artifacts.
 
-Development dependency maintenance replaces yanked sha2 and pin-project-lite versions with non-yanked patch releases; verification is pending. Published 0.2.0 artifacts remain unchanged.
+Development dependency maintenance replaces yanked sha2 and pin-project-lite versions with non-yanked patch releases; all 19 checks passed in #342. Published 0.2.0 artifacts remain unchanged.
+
+The native model list also hides its create link for reserved-media models, using the existing create gate rather than permission checks alone. Ordinary models retain their create link. The shared SQLite/PostgreSQL HTML regression is pending CI.
