@@ -55,14 +55,14 @@ fn payload(row: &MediaDocument, bound: &[BoundMedia]) -> Result<MediaDocumentUpd
     })
 }
 
-async fn admin_request(
+async fn admin_response(
     port: u16,
     method: &'static str,
     path: String,
     session: &fexu::auth::IssuedSession,
     content_type: &'static str,
     body: String,
-) -> u16 {
+) -> (u16, Option<String>) {
     let body = if content_type == "application/x-www-form-urlencoded" && method == "POST" {
         if body.is_empty() {
             format!("csrf_token={}", session.csrf_token)
@@ -89,11 +89,38 @@ async fn admin_request(
         )
         .unwrap();
         let mut status = String::new();
-        BufReader::new(stream).read_line(&mut status).unwrap();
-        status.split_whitespace().nth(1).unwrap().parse().unwrap()
+        let mut reader = BufReader::new(stream);
+        reader.read_line(&mut status).unwrap();
+        let status = status.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let mut location = None;
+        loop {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                break;
+            }
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("location") {
+                    location = Some(value.trim().to_owned());
+                }
+            }
+        }
+        (status, location)
     })
     .await
     .unwrap()
+}
+
+async fn admin_request(
+    port: u16,
+    method: &'static str,
+    path: String,
+    session: &fexu::auth::IssuedSession,
+    content_type: &'static str,
+    body: String,
+) -> u16 {
+    admin_response(port, method, path, session, content_type, body)
+        .await
+        .0
 }
 
 async fn reserved_admin_http_boundary(
@@ -107,6 +134,44 @@ async fn reserved_admin_http_boundary(
         .login("media-admin@example.test", password, "127.0.0.1")
         .await
         .unwrap();
+    // Stage a real bulk deletion before the reserved-media declaration takes effect.
+    let old_app = fexu::App::new(db.clone())
+        .with_auth(auth.clone())
+        .with_admin(fexu::admin::AdminRegistry::new().add::<MediaDocument>());
+    let old_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let old_port = old_listener.local_addr().unwrap().port();
+    let old_server =
+        tokio::spawn(async move { axum::serve(old_listener, old_app.into_router()).await });
+    let form = "application/x-www-form-urlencoded";
+    let html = "/admin/models/media_documents";
+    let id = row.id;
+    let (status, location) = admin_response(
+        old_port,
+        "POST",
+        format!("{html}/bulk"),
+        &session,
+        form,
+        format!("action=delete&ids={id}"),
+    )
+    .await;
+    assert_eq!(status, 303);
+    let draft = location.unwrap();
+    assert!(draft.starts_with(&format!("{html}/bulk/")));
+    assert_eq!(
+        admin_request(
+            old_port,
+            "GET",
+            draft.clone(),
+            &session,
+            form,
+            String::new()
+        )
+        .await,
+        200
+    );
+    old_server.abort();
+    let _ = old_server.await;
+
     let app = fexu::App::new(db.clone())
         .with_auth(auth.clone())
         .with_admin(registry);
@@ -115,10 +180,7 @@ async fn reserved_admin_http_boundary(
     let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
     let count = MediaDocument::list(db).await.unwrap().data.len();
     let json = "application/json";
-    let form = "application/x-www-form-urlencoded";
     let api = "/admin/api/models/media_documents/records";
-    let html = "/admin/models/media_documents";
-    let id = row.id;
     let forged = Uuid::new_v4();
     let payload = fexu::serde_json::json!({"owner": row.owner, "file": forged}).to_string();
     let fields = format!("owner={}&file={forged}", row.owner);
@@ -130,6 +192,22 @@ async fn reserved_admin_http_boundary(
         ("DELETE", format!("{api}/{id}"), json, String::new(), 403),
         ("POST", format!("{html}/new"), form, fields.clone(), 403),
         ("POST", format!("{html}/{id}"), form, fields, 403),
+        (
+            "POST",
+            format!("{html}/draft"),
+            form,
+            "pick_field=file".into(),
+            403,
+        ),
+        (
+            "POST",
+            format!("{html}/{id}/draft"),
+            form,
+            "pick_field=file".into(),
+            403,
+        ),
+        ("GET", draft.clone(), form, String::new(), 404),
+        ("POST", draft, form, "confirm=1".into(), 422),
         (
             "POST",
             format!("{html}/{id}/delete"),
