@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Hide native list editing for reserved-media models while retaining the server-side write guard.
+
 - Add checked reserved media UUID declarations that disable ordinary native admin model writes pending lifecycle-aware routes.
 - Extend opt-in reserved admin media writes with transactional create and delete adapters, including audit rollback and detached cleanup admission.
 - Add opt-in reserved media updates for custom admin handlers, with scoped row locking, admin field checks and transactional audit.

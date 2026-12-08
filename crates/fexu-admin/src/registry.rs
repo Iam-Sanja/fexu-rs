@@ -638,6 +638,9 @@ impl AdminRegistry {
     }
 
     pub(crate) fn list_editable_of(&self, meta: &fexu_core::AdminModelMeta) -> &[&'static str] {
+        if !self.reserved_media_fields(meta.key).is_empty() {
+            return &[];
+        }
         if self.sealed {
             if let Some(item) = self.configured.iter().find(|item| item.key() == meta.key) {
                 return item.list_editable();

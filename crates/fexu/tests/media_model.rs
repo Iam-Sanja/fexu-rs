@@ -27,6 +27,15 @@ struct MediaDocument {
     file: Option<Uuid>,
 }
 
+#[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
+#[fexu(table = "media_list_rows", admin = true, permissions = "media_list_rows")]
+struct MediaListRow {
+    #[field(primary_key, auto)]
+    id: Uuid,
+    title: String,
+    file: Option<Uuid>,
+}
+
 #[derive(Debug, fexu::FexuForm)]
 #[form(model = MediaDocument, media = "file")]
 struct MediaDocumentForm {
@@ -123,6 +132,83 @@ async fn admin_request(
         .0
 }
 
+async fn list_edit_boundary(
+    db: &fexu::db::driver::DatabaseConnection,
+    auth: &fexu::auth::AuthService,
+    session: &fexu::auth::IssuedSession,
+) {
+    let registry = fexu::admin::AdminRegistry::new().add::<MediaListRow>();
+    let model = registry.find("media_list_rows").unwrap();
+    let ordinary = fexu::admin::ModelAdmin::new("media_list_rows")
+        .list_display(&["title"])
+        .list_editable(&["title"])
+        .check(model.meta(), model.columns())
+        .unwrap();
+    let reserved = fexu::admin::ModelAdmin::new("media_list_rows")
+        .list_display(&["title"])
+        .list_editable(&["title"])
+        .reserved_media(&["file"])
+        .check(model.meta(), model.columns())
+        .unwrap();
+    let ordinary = registry.clone().configure(ordinary).unwrap().seal().unwrap();
+    let reserved = registry.configure(reserved).unwrap().seal().unwrap();
+    let row = MediaListRow::create(
+        db,
+        MediaListRowCreate {
+            title: "Original".into(),
+            file: None,
+        },
+    )
+    .await
+    .unwrap();
+    let path = "/admin/models/media_list_rows";
+    for (registry, editable) in [(ordinary, true), (reserved, false)] {
+        let app = fexu::App::new(db.clone())
+            .with_auth(auth.clone())
+            .with_admin(registry);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
+        let cookie = session.token.clone();
+        let response = tokio::task::spawn_blocking(move || {
+            use std::io::{Read, Write};
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream
+                .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+                .unwrap();
+            write!(
+                stream,
+                "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nCookie: fexu_session={cookie}\r\n\r\n"
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        })
+        .await
+        .unwrap();
+        assert!(response.starts_with("HTTP/1.1 200"));
+        assert_eq!(response.contains("data-row-save="), editable);
+        if !editable {
+            let status = admin_request(
+                port,
+                "POST",
+                format!("{path}/{}/row", row.id),
+                session,
+                "application/x-www-form-urlencoded",
+                "title=Forged".into(),
+            )
+            .await;
+            assert_eq!(status, 404);
+        }
+        server.abort();
+        let _ = server.await;
+    }
+    let unchanged = MediaListRow::get(db, row.id).await.unwrap().unwrap();
+    assert_eq!(unchanged.title, "Original");
+    assert_eq!(unchanged.file, None);
+}
+
 async fn reserved_admin_http_boundary(
     db: &fexu::db::driver::DatabaseConnection,
     auth: &fexu::auth::AuthService,
@@ -134,6 +220,7 @@ async fn reserved_admin_http_boundary(
         .login("media-admin@example.test", password, "127.0.0.1")
         .await
         .unwrap();
+    list_edit_boundary(db, auth, &session).await;
     // Stage a real bulk deletion before the reserved-media declaration takes effect.
     let old_app = fexu::App::new(db.clone())
         .with_auth(auth.clone())
@@ -245,6 +332,12 @@ async fn contract(url: &str) {
     db.execute(Statement::from_string(
         backend,
         MediaDocument::schema_sql(kind),
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::from_string(
+        backend,
+        MediaListRow::schema_sql(kind),
     ))
     .await
     .unwrap();
