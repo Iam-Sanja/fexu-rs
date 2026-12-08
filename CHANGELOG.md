@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Replace yanked `sha2` 0.11.2 and `pin-project-lite` 0.2.17 with non-yanked 0.11.3 and 0.2.19 respectively.
+
 - Raise the workspace `serde_json` minimum and lockfile to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
 
 - Hide native list editing for reserved-media models while retaining the server-side write guard.
