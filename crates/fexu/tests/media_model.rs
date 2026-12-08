@@ -28,7 +28,11 @@ struct MediaDocument {
 }
 
 #[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
-#[fexu(table = "media_list_rows", admin = true, permissions = "media_list_rows")]
+#[fexu(
+    table = "media_list_rows",
+    admin = true,
+    permissions = "media_list_rows"
+)]
 struct MediaListRow {
     #[field(primary_key, auto)]
     id: Uuid,
@@ -150,7 +154,12 @@ async fn list_edit_boundary(
         .reserved_media(&["file"])
         .check(model.meta(), model.columns())
         .unwrap();
-    let ordinary = registry.clone().configure(ordinary).unwrap().seal().unwrap();
+    let ordinary = registry
+        .clone()
+        .configure(ordinary)
+        .unwrap()
+        .seal()
+        .unwrap();
     let reserved = registry.configure(reserved).unwrap().seal().unwrap();
     let row = MediaListRow::create(
         db,
