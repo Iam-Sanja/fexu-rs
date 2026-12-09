@@ -971,7 +971,9 @@ async fn contract(url: &str) {
                 |_, _| panic!("invalid plan must not reach payload"),
             )
             .await,
-            Err(fexu::admin::AdminMediaError::Access(FexuError::Validation(_)))
+            Err(fexu::admin::AdminMediaError::Access(FexuError::Validation(
+                _
+            )))
         ));
     }
     let wrong_plan = bind_media(owner, owner, &OwnerAccess, &policy, &[]).unwrap();
@@ -990,7 +992,9 @@ async fn contract(url: &str) {
             |_| panic!("invalid plan must not reach payload"),
         )
         .await,
-        Err(fexu::admin::AdminMediaError::Access(FexuError::Validation(_)))
+        Err(fexu::admin::AdminMediaError::Access(FexuError::Validation(
+            _
+        )))
     ));
     assert!(matches!(
         fexu::admin::delete_reserved_admin_media(
