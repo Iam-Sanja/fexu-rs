@@ -160,6 +160,7 @@ pub struct CommitReport {
 pub struct ReservedStagedMedia {
     staged: StagedMedia,
     ledger: crate::ReferenceLedger,
+    destination: Option<crate::StorageDestination>,
 }
 
 /// Failed reserved staging leaves all enrolled IDs available for reconciliation.
@@ -212,6 +213,10 @@ impl UploadPlan {
                 candidates: Vec::new(),
             });
         }
+        let destination = storage.destination().map_err(|error| ReservedStageError {
+            error,
+            candidates: Vec::new(),
+        })?;
         let mut created = Vec::new();
         let mut removals = Vec::new();
         let mut kept = Vec::new();
@@ -291,6 +296,7 @@ impl UploadPlan {
                 previous,
             },
             ledger: ledger.clone(),
+            destination,
         })
     }
 
@@ -413,6 +419,28 @@ pub enum DetachedMediaPolicy {
 }
 
 impl ReservedStagedMedia {
+    fn check_destination<S: Storage + ?Sized, E>(
+        &self,
+        storage: &S,
+    ) -> Result<(), ReferencedSaveError<E>> {
+        let actual = storage.destination();
+        if matches!(actual, Ok(ref value) if value == &self.destination) {
+            return Ok(());
+        }
+        Err(ReferencedSaveError {
+            failure: ReferencedSaveFailure::Ledger(StorageError::Failed),
+            candidates: self
+                .staged
+                .created
+                .iter()
+                .map(|staged| MediaRef {
+                    owner: self.staged.owner,
+                    id: staged.file.id,
+                })
+                .collect(),
+        })
+    }
+
     pub fn created(&self) -> &[StagedFile] {
         self.staged.created()
     }
@@ -434,6 +462,7 @@ impl ReservedStagedMedia {
             &[BoundMedia],
         ) -> Result<T, E>,
     {
+        self.check_destination(storage)?;
         self.staged
             .commit_with_enrollment(
                 storage,
@@ -464,6 +493,7 @@ impl ReservedStagedMedia {
             &[BoundMedia],
         ) -> Result<T, E>,
     {
+        self.check_destination(storage)?;
         self.staged
             .commit_with_enrollment(storage, self.ledger.database(), true, policy, save)
             .await

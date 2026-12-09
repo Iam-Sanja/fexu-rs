@@ -41,6 +41,7 @@ impl Default for S3Limits {
 #[derive(Clone)]
 pub struct S3Storage {
     store: Arc<AmazonS3>,
+    destination: crate::StorageDestination,
     limits: S3Limits,
     allow: Vec<String>,
     check: Option<Arc<dyn BeforeSave>>,
@@ -106,6 +107,10 @@ impl S3Storage {
             client = client.tls_certs_merge(certs);
         }
         let client = client.build().map_err(|_| StorageError::Failed)?;
+        let destination = crate::StorageDestination::S3 {
+            endpoint: plan.endpoint.clone(),
+            bucket: plan.bucket.clone(),
+        };
         let store = AmazonS3Builder::new()
             .with_endpoint(plan.endpoint)
             .with_region(plan.region)
@@ -123,6 +128,7 @@ impl S3Storage {
             .map_err(|_| StorageError::Failed)?;
         Ok(Self {
             store: Arc::new(store),
+            destination,
             limits,
             allow: allow.iter().map(|value| (*value).to_owned()).collect(),
             check: None,
@@ -395,6 +401,10 @@ fn decode(
 
 #[async_trait]
 impl Storage for S3Storage {
+    fn destination(&self) -> Result<Option<crate::StorageDestination>, StorageError> {
+        Ok(Some(self.destination.clone()))
+    }
+
     async fn save(
         &self,
         owner: Uuid,

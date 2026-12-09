@@ -619,6 +619,46 @@ async fn contract(url: &str) {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
+    // A different storage root must fail before entering the model callback.
+    let other_root = root.join("other");
+    let other = LocalStorage::open(&other_root, 64, &["text/plain"]).unwrap();
+    let staged = plan()
+        .stage_referenced(&storage, &ledger, now, 600)
+        .await
+        .unwrap();
+    let rejected = staged
+        .commit(&other, async |_, _, _| -> Result<(), FexuError> {
+            panic!("different storage destination reached model callback")
+        })
+        .await
+        .unwrap_err();
+    assert!(matches!(rejected.failure, ReferencedSaveFailure::Ledger(_)));
+    assert_eq!(rejected.candidates.len(), 1);
+    let candidate = rejected.candidates[0];
+    assert_eq!(
+        ledger.upload_state(candidate).await.unwrap(),
+        Some(UploadState::Staged)
+    );
+    assert!(!other.exists(owner, candidate.id).await.unwrap());
+    assert!(storage.exists(owner, candidate.id).await.unwrap());
+    // Reopening the same canonical root is allowed.
+    let reopened = LocalStorage::open(&root, 64, &["text/plain"]).unwrap();
+    let staged = plan()
+        .stage_referenced(&storage, &ledger, now, 600)
+        .await
+        .unwrap();
+    let rejected = staged
+        .commit_with_policy(
+            &reopened,
+            DetachedMediaPolicy::Retain,
+            async |_, _, _| Err::<(), _>("same destination"),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        rejected.failure,
+        ReferencedSaveFailure::Model("same destination")
+    ));
     // Creation uses the same transaction and verifies the actual returned row.
     let (created, created_report) = finish_reserved_media(
         plan(),

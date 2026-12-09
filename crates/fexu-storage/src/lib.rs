@@ -52,8 +52,21 @@ pub use signed::{open_download, sign_download, sign_download_for, MAX_DOWNLOAD_T
 use async_trait::async_trait;
 use uuid::Uuid;
 
+/// Configured storage destination, not proof of physical storage identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StorageDestination {
+    Local(std::path::PathBuf),
+    S3 { endpoint: String, bucket: String },
+}
+
 #[async_trait]
 pub trait Storage: Send + Sync {
+    /// Identify a configured destination for reserved staging/commit checks.
+    /// Custom backends may retain the legacy caller-managed contract.
+    fn destination(&self) -> Result<Option<StorageDestination>, StorageError> {
+        Ok(None)
+    }
+
     async fn save(
         &self,
         owner: Uuid,
