@@ -26,6 +26,7 @@ pub enum AdminMediaError {
 /// namespace. Project actual complete row bindings, including absent fields.
 /// Configured media fields must exactly match the plan before staging.
 /// Stored UUIDs must also match the previous and proposed bindings.
+/// If configured, the row owner must match every present media binding.
 /// The payload builder must write the proposed bindings and only authorized
 /// fields. All other writers must cooperate; built-in routes are unchanged.
 /// Cleanup requires independently authorized deletion and settled writes.
@@ -337,13 +338,27 @@ fn check_declared_plan(
 }
 
 // A configured UUID column must agree with the proposed or previous binding.
-// Namespace/owner selection remains the caller's responsibility.
+// A configured owner column must agree with each present media binding.
 fn stored_bindings_match(
     registry: &AdminRegistry,
     model_key: &str,
     row: &Value,
     bindings: &[BoundMedia],
 ) -> bool {
+    if let Some(column) = registry.reserved_media_owner(model_key) {
+        let owner = row
+            .get(column)
+            .and_then(Value::as_str)
+            .and_then(|value| Uuid::parse_str(value).ok());
+        if owner.is_none()
+            || bindings
+                .iter()
+                .filter_map(|field| field.media)
+                .any(|media| Some(media.owner) != owner)
+        {
+            return false;
+        }
+    }
     registry
         .reserved_media_fields(model_key)
         .iter()

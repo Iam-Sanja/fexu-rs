@@ -38,6 +38,7 @@ pub struct ModelAdmin {
     links: Vec<ManyLink>,
     list_editable: Vec<&'static str>,
     reserved_media: Vec<&'static str>,
+    reserved_media_owner: Option<&'static str>,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +102,7 @@ pub struct CheckedModelAdmin {
     filter_order: Option<Vec<&'static str>>,
     list_editable: Vec<&'static str>,
     reserved_media: Vec<&'static str>,
+    reserved_media_owner: Option<&'static str>,
 }
 
 impl ModelAdmin {
@@ -121,6 +123,7 @@ impl ModelAdmin {
             links: Vec::new(),
             list_editable: Vec::new(),
             reserved_media: Vec::new(),
+            reserved_media_owner: None,
         }
     }
 
@@ -135,6 +138,13 @@ impl ModelAdmin {
     /// Built-in model writes are disabled until lifecycle-aware routes exist.
     pub fn reserved_media(mut self, fields: &'static [&'static str]) -> Self {
         self.reserved_media = fields.to_vec();
+        self
+    }
+
+    /// Bind reserved media to a non-null UUID owner column on the same row.
+    /// The column is trusted model configuration, never a request parameter.
+    pub fn reserved_media_owner(mut self, column: &'static str) -> Self {
+        self.reserved_media_owner = Some(column);
         self
     }
 
@@ -410,6 +420,19 @@ impl ModelAdmin {
             }
             reserved_media.push(*name);
         }
+        if let Some(owner) = self.reserved_media_owner {
+            if reserved_media.is_empty()
+                || reserved_media.contains(&owner)
+                || !columns.iter().any(|column| {
+                    column.name == owner && column.kind == ColumnKind::Uuid && !column.nullable
+                })
+            {
+                return Err(error(
+                    "admin.media",
+                    "Media owner must be a distinct non-null UUID column.".into(),
+                ));
+            }
+        }
         Ok(CheckedModelAdmin {
             key: self.key,
             fields,
@@ -425,6 +448,7 @@ impl ModelAdmin {
             filter_order: self.filters,
             list_editable,
             reserved_media,
+            reserved_media_owner: self.reserved_media_owner,
         })
     }
 }
@@ -477,6 +501,10 @@ impl CheckedModelAdmin {
 
     pub(crate) fn reserved_media(&self) -> &[&'static str] {
         &self.reserved_media
+    }
+
+    pub(crate) fn reserved_media_owner(&self) -> Option<&'static str> {
+        self.reserved_media_owner
     }
 
     pub(crate) fn list_editable(&self) -> &[&'static str] {

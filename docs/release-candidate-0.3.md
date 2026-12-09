@@ -54,4 +54,6 @@ Related-table and inline create affordances now use the native write gate. Confi
 
 Configured reserved admin adapters require an exact declared media field set for create/update plans and delete projections before staging or starting a transaction. Undeclared legacy adapter callers retain their existing contract. Shared negative and positive regression coverage passed all 19 checks in #346; caller-supplied projections must still be truthful.
 
-Configured admin adapters additionally compare stored UUID columns with previous/proposed media bindings inside the transaction. Missing columns, non-UUID values and mismatches fail closed. Shared rollback regressions are pending CI; namespace ownership and independent writers remain caller responsibilities.
+Configured admin adapters additionally compare stored UUID columns with previous/proposed media bindings inside the transaction. Missing columns, non-UUID values and mismatches fail closed. Shared rollback regressions passed all 19 checks in #347; namespace ownership and independent writers remain caller responsibilities.
+
+Optional `ModelAdmin::reserved_media_owner` binds the declared media fields to a distinct non-null UUID row column, checked at configuration and registry sealing. Explicit admin adapters verify the owner against present previous/proposed media bindings inside the transaction. Existing configurations without the owner column retain their contract. Shared rollback coverage is pending CI; physical namespace identity, independent writers and native widgets remain open.

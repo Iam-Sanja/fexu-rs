@@ -913,10 +913,12 @@ async fn contract(url: &str) {
     let model = registry.find("media_documents").unwrap();
     let checked = fexu::admin::ModelAdmin::new("media_documents")
         .reserved_media(&["file"])
+        .reserved_media_owner("owner")
         .check(model.meta(), model.columns())
         .unwrap();
     let registry = registry.configure(checked).unwrap().seal().unwrap();
     assert_eq!(registry.reserved_media_fields("media_documents"), &["file"]);
+    assert_eq!(registry.reserved_media_owner("media_documents"), Some("owner"));
     let model = registry.find("media_documents").unwrap();
     assert!(registry
         .actions_for(model.meta(), model.columns())
@@ -1159,6 +1161,43 @@ async fn contract(url: &str) {
     .unwrap_err();
     let fexu::admin::AdminMediaError::Save(ReservedMediaFinishError::Save(error)) = failed else {
         panic!("expected incorrect created UUID failure");
+    };
+    assert!(matches!(error.failure, ReferencedSaveFailure::Model(_)));
+    assert_eq!(error.candidates.len(), 1);
+    assert_eq!(
+        ledger.upload_state(error.candidates[0]).await.unwrap(),
+        Some(UploadState::Staged)
+    );
+    // The right media UUID cannot be committed under a different row owner.
+    let wrong_owner = Uuid::new_v4();
+    let failed = fexu::admin::create_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        |value| {
+            let mut projected = project_json(value);
+            projected[0].media = projected[0].media.map(|media| MediaRef {
+                owner,
+                id: media.id,
+            });
+            projected
+        },
+        |bound| {
+            let mut body = create_body(bound)?;
+            body.insert("owner".into(), fexu::serde_json::json!(wrong_owner));
+            Ok(body)
+        },
+    )
+    .await
+    .unwrap_err();
+    let fexu::admin::AdminMediaError::Save(ReservedMediaFinishError::Save(error)) = failed else {
+        panic!("expected wrong row owner failure");
     };
     assert!(matches!(error.failure, ReferencedSaveFailure::Model(_)));
     assert_eq!(error.candidates.len(), 1);
