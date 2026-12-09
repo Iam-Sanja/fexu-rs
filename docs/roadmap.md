@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-09. Reviewed baseline: `cce0188`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-09. Reviewed baseline: `fc7e52f`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -85,4 +85,6 @@ Reserved-media relation-popup write controls now use the native write gate; ordi
 
 Related-table and inline create affordances now use the native write gate. Configured related tables retain read links to reserved-media children but omit their create link. Shared SQLite/PostgreSQL rendering regression passed all 19 checks in #345; native media upload widgets remain open.
 
-Configured reserved admin adapters require an exact declared media field set for create/update plans and delete projections before staging or starting a transaction. Undeclared legacy adapter callers retain their existing contract. Shared negative and positive regression coverage is pending CI; caller-supplied projections must still be truthful.
+Configured reserved admin adapters require an exact declared media field set for create/update plans and delete projections before staging or starting a transaction. Undeclared legacy adapter callers retain their existing contract. Shared negative and positive regression coverage passed all 19 checks in #346; caller-supplied projections must still be truthful.
+
+Configured admin adapters additionally compare stored UUID columns with previous/proposed media bindings inside the transaction. Missing columns, non-UUID values and mismatches fail closed. Shared rollback regressions are pending CI; namespace ownership and independent writers remain caller responsibilities.

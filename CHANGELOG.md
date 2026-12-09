@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Verify configured reserved media bindings against actual row UUIDs before update/delete and after create/update.
+
 - Reject incomplete or undeclared media field sets in configured reserved admin adapters before staging or deletion.
 
 - Honor the native write gate when rendering related-table and inline creation links.
