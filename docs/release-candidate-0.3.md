@@ -46,4 +46,6 @@ Security gate (2026-12-08): Cargo audit reported RUSTSEC-2026-0649, RUSTSEC-2026
 
 Dependency maintenance: replace yanked `sha2` 0.11.2 and `pin-project-lite` 0.2.17 with 0.11.3 and 0.2.19. Registry metadata confirms unchanged normal dependency requirements and Rust minimums within 1.89. All 19 checks passed in #342, including locked builds, MSRV and audit; the remaining unmaintained dependency warnings require separate review.
 
-Reserved-media model-list create links now use the same gate as the native create route. Ordinary model creation remains available; shared HTTP rendering regression is pending CI.
+Reserved-media model-list create links now use the same gate as the native create route. Ordinary model creation remains available; shared HTTP rendering regression passed all 19 checks in #343.
+
+Reserved-media relation-popup write controls now use the native write gate; ordinary targets retain their controls and read links remain permission-based. Shared SQLite/PostgreSQL HTML regression is pending CI.
