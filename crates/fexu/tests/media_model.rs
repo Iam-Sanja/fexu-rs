@@ -648,11 +648,9 @@ async fn contract(url: &str) {
         .await
         .unwrap();
     let rejected = staged
-        .commit_with_policy(
-            &reopened,
-            DetachedMediaPolicy::Retain,
-            async |_, _, _| Err::<(), _>("same destination"),
-        )
+        .commit_with_policy(&reopened, DetachedMediaPolicy::Retain, async |_, _, _| {
+            Err::<(), _>("same destination")
+        })
         .await
         .unwrap_err();
     assert!(matches!(
