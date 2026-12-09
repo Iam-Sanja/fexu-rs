@@ -198,6 +198,8 @@ async fn list_edit_boundary(
         .unwrap();
         assert!(response.starts_with("HTTP/1.1 200"));
         assert_eq!(response.contains("data-row-save="), editable);
+        let html = response.replace("&#x2F;", "/");
+        assert_eq!(html.contains(&format!("href=\"{path}/new\"")), editable);
         if !editable {
             let status = admin_request(
                 port,

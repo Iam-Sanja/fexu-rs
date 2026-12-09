@@ -4780,7 +4780,7 @@ async fn model_list(
             "kept": kept,
             "filtering": filtering,
             "hierarchy": navigation.view,
-            "can_create": permit(state.auth.as_ref().unwrap(), &user, model.meta(), "create").await.is_ok(),
+            "can_create": gate(&state, &registry, &user, model.as_ref(), "create").await.is_ok(),
             "can_update": can_update,
             "can_delete": can_delete,
             "columns": columns,
