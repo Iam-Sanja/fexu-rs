@@ -344,18 +344,21 @@ fn stored_bindings_match(
     row: &Value,
     bindings: &[BoundMedia],
 ) -> bool {
-    registry.reserved_media_fields(model_key).iter().all(|name| {
-        let Some(binding) = bindings.iter().find(|field| field.field == *name) else {
-            return false;
-        };
-        match (row.get(*name), binding.media) {
-            (Some(Value::Null), None) => true,
-            (Some(Value::String(value)), Some(media)) => {
-                Uuid::parse_str(value).ok() == Some(media.id)
+    registry
+        .reserved_media_fields(model_key)
+        .iter()
+        .all(|name| {
+            let Some(binding) = bindings.iter().find(|field| field.field == *name) else {
+                return false;
+            };
+            match (row.get(*name), binding.media) {
+                (Some(Value::Null), None) => true,
+                (Some(Value::String(value)), Some(media)) => {
+                    Uuid::parse_str(value).ok() == Some(media.id)
+                }
+                _ => false,
             }
-            _ => false,
-        }
-    })
+        })
 }
 
 fn same_bindings(actual: &[BoundMedia], expected: &[BoundMedia]) -> bool {
