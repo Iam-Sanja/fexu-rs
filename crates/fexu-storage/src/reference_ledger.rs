@@ -170,6 +170,18 @@ fn statement(
     ))
 }
 
+// Reject non-Unicode roots rather than collapsing distinct paths via lossy conversion.
+// A configured destination is not proof of physical identity or ownership.
+fn destination_key(destination: &crate::StorageDestination) -> Result<String, StorageError> {
+    match destination {
+        crate::StorageDestination::Local(root) => {
+            let root = root.to_str().ok_or(StorageError::Failed)?;
+            Ok(format!("local:{root}"))
+        }
+        crate::StorageDestination::S3 { endpoint, bucket } => Ok(format!("s3:{endpoint}/{bucket}")),
+    }
+}
+
 impl ReferenceLedger {
     pub fn new(db: DatabaseConnection) -> Self {
         Self { db }
@@ -181,6 +193,15 @@ impl ReferenceLedger {
 
     /// Explicit setup only; no automatic runtime schema mutation.
     pub async fn initialize(&self) -> Result<(), StorageError> {
+        self.db
+            .execute_unprepared(
+                "CREATE TABLE IF NOT EXISTS _fexu_media_namespace (
+                    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                    destination TEXT NOT NULL
+                )",
+            )
+            .await
+            .map_err(|_| StorageError::Failed)?;
         self.db
             .execute_unprepared(
                 "CREATE TABLE IF NOT EXISTS _fexu_media_references (
@@ -278,6 +299,66 @@ impl ReferenceLedger {
         Ok(())
     }
 
+    /// Bind this ledger to a configured destination after operator reconciliation.
+    /// Existing references must all belong to that destination. Stop writers
+    /// and cleanup workers before first binding; no automatic adoption occurs.
+    /// Repeating the same binding is safe; changing it is not supported.
+    pub async fn bind_storage<S: crate::Storage + ?Sized>(
+        &self,
+        storage: &S,
+    ) -> Result<(), StorageError> {
+        let destination = storage.destination()?.ok_or(StorageError::Failed)?;
+        let key = destination_key(&destination)?;
+        let backend = self.db.get_database_backend();
+        let sql = match backend {
+            DatabaseBackend::Sqlite => {
+                "INSERT INTO _fexu_media_namespace VALUES (1, ?)
+                 ON CONFLICT (singleton) DO NOTHING"
+            }
+            DatabaseBackend::Postgres => {
+                "INSERT INTO _fexu_media_namespace VALUES (1, $1)
+                 ON CONFLICT (singleton) DO NOTHING"
+            }
+            _ => return Err(StorageError::Failed),
+        };
+        self.db
+            .execute(Statement::from_sql_and_values(
+                backend,
+                sql,
+                [Value::from(key)],
+            ))
+            .await
+            .map_err(|_| StorageError::Failed)?;
+        self.verify_storage(storage).await
+    }
+
+    /// Check the persisted destination, if explicitly bound.
+    /// Unbound initialized ledgers retain the original caller-managed contract.
+    pub async fn verify_storage<S: crate::Storage + ?Sized>(
+        &self,
+        storage: &S,
+    ) -> Result<(), StorageError> {
+        let backend = self.db.get_database_backend();
+        let row = self
+            .db
+            .query_one(Statement::from_string(
+                backend,
+                "SELECT destination FROM _fexu_media_namespace WHERE singleton = 1",
+            ))
+            .await
+            .map_err(|_| StorageError::Failed)?;
+        if let Some(row) = row {
+            let expected: String = row
+                .try_get("", "destination")
+                .map_err(|_| StorageError::Failed)?;
+            let actual = storage.destination()?.ok_or(StorageError::Failed)?;
+            if destination_key(&actual)? != expected {
+                return Err(StorageError::Failed);
+            }
+        }
+        Ok(())
+    }
+
     /// Enroll a newly allocated immutable ID before its first reference.
     /// An existing or retired ID must never be registered again.
     pub async fn register(&self, media: MediaRef) -> Result<(), StorageError> {
@@ -299,6 +380,9 @@ impl ReferenceLedger {
             owner,
             id: uuid::Uuid::new_v4(),
         };
+        self.verify_storage(storage)
+            .await
+            .map_err(|error| ReservedUploadError { media, error })?;
         let intent = UploadIntent::new(original_name, bytes, expires_at)
             .map_err(|error| ReservedUploadError { media, error })?;
         self.begin_upload(media, &intent)

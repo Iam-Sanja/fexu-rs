@@ -493,6 +493,10 @@ async fn contract(url: &str) {
     ledger.initialize().await.unwrap();
     let root = std::env::temp_dir().join(format!("fexu-media-model-{}", Uuid::new_v4()));
     let storage = LocalStorage::open(&root, 64, &["text/plain"]).unwrap();
+    ledger.bind_storage(&storage).await.unwrap();
+    let reopened_ledger = ReferenceLedger::new(db.clone());
+    reopened_ledger.initialize().await.unwrap();
+    reopened_ledger.bind_storage(&storage).await.unwrap();
     let owner = Uuid::new_v4();
     let document = MediaDocument::create(&db, MediaDocumentCreate { owner, file: None })
         .await
@@ -622,6 +626,14 @@ async fn contract(url: &str) {
     // A different storage root must fail before entering the model callback.
     let other_root = root.join("other");
     let other = LocalStorage::open(&other_root, 64, &["text/plain"]).unwrap();
+    assert!(reopened_ledger.bind_storage(&other).await.is_err());
+    assert!(reopened_ledger.verify_storage(&other).await.is_err());
+    reopened_ledger.verify_storage(&storage).await.unwrap();
+    let rejected = plan()
+        .stage_referenced(&other, &reopened_ledger, now, 600)
+        .await;
+    assert!(matches!(rejected, Err(error) if error.candidates.is_empty()));
+    assert!(!other_root.join(owner.to_string()).exists());
     let staged = plan()
         .stage_referenced(&storage, &ledger, now, 600)
         .await

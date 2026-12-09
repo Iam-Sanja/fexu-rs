@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add explicit persistent ledger destination binding, with reserved staging and commit checks before enrollment or model writes.
+
 - Reject reserved staged commits to a different configured local root or S3 endpoint/bucket before the model transaction.
 
 - Wait for the exact uploaded GitHub Pages artifact to become visible before deploying the development manual, with bounded retries and explicit failure.
