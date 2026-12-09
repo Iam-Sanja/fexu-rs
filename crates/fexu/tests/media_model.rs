@@ -944,6 +944,73 @@ async fn contract(url: &str) {
         );
         Ok(body)
     };
+    // A configured model cannot omit declared media or stage undeclared fields.
+    for field in ["owner", "unexpected"] {
+        let wrong_plan = bind_media(
+            owner,
+            owner,
+            &OwnerAccess,
+            &policy,
+            &[MediaField::file(field).upload("note.txt", None, b"data")],
+        )
+        .unwrap();
+        assert!(matches!(
+            fexu::admin::update_reserved_admin_media(
+                &state,
+                &registry,
+                &user,
+                "media_documents",
+                row.id,
+                wrong_plan,
+                &storage,
+                &ledger,
+                now,
+                600,
+                DetachedMediaPolicy::Retain,
+                |_| panic!("invalid plan must not reach projection"),
+                |_, _| panic!("invalid plan must not reach payload"),
+            )
+            .await,
+            Err(fexu::admin::AdminMediaError::Access(FexuError::Validation(
+                _
+            )))
+        ));
+    }
+    let wrong_plan = bind_media(owner, owner, &OwnerAccess, &policy, &[]).unwrap();
+    assert!(matches!(
+        fexu::admin::create_reserved_admin_media(
+            &state,
+            &registry,
+            &user,
+            "media_documents",
+            wrong_plan,
+            &storage,
+            &ledger,
+            now,
+            600,
+            |_| panic!("invalid plan must not reach projection"),
+            |_| panic!("invalid plan must not reach payload"),
+        )
+        .await,
+        Err(fexu::admin::AdminMediaError::Access(FexuError::Validation(
+            _
+        )))
+    ));
+    assert!(matches!(
+        fexu::admin::delete_reserved_admin_media(
+            &state,
+            &registry,
+            &user,
+            "media_documents",
+            row.id,
+            &[],
+            |_| panic!("invalid projection must not reach row access"),
+            DetachedMediaPolicy::Retain,
+        )
+        .await,
+        Err(FexuError::Validation(_))
+    ));
+    assert!(MediaDocument::get(&db, row.id).await.unwrap().is_some());
     let mut denied = user.clone();
     denied.is_staff = false;
     assert!(matches!(
