@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-09. Reviewed baseline: `f1ee0e0`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-09. Reviewed baseline: `20efe7b`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -91,4 +91,6 @@ Configured admin adapters additionally compare stored UUID columns with previous
 
 Optional `ModelAdmin::reserved_media_owner` binds the declared media fields to a distinct non-null UUID row column, checked at configuration and registry sealing. Explicit admin adapters verify the owner against present previous/proposed media bindings inside the transaction. Existing configurations without the owner column retain their contract. Shared rollback coverage passed all 19 checks in #348; physical namespace identity, independent writers and native widgets remain open.
 
-Pages publication reliability: check the exact uploaded artifact ID via the run-artifact API before deployment, with bounded retries. Workflow validation is pending CI; the live Pages handoff must be verified after merge. No release or crate publication is triggered.
+Pages publication reliability: check the exact uploaded artifact ID via the run-artifact API before deployment, with bounded retries. All 19 checks passed in #349; the live Pages deployment also succeeded on main after the artifact visibility check. No release or crate publication is triggered.
+
+Reserved staging records the configured storage destination in memory and checks it before either commit path. Built-in local roots use canonical paths; S3 uses the normalized endpoint and bucket. Unknown custom destinations retain the legacy contract when both sides are unknown. Shared SQLite/PostgreSQL local mismatch regressions are pending CI. This is not a durable ledger binding, physical identity proof or cleanup guard.

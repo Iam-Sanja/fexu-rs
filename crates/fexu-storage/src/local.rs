@@ -536,6 +536,11 @@ impl LocalStorage {
 
 #[async_trait]
 impl Storage for LocalStorage {
+    fn destination(&self) -> Result<Option<crate::StorageDestination>, StorageError> {
+        let root = canonicalize_existing(&self.root)?;
+        Ok(Some(crate::StorageDestination::Local(root)))
+    }
+
     async fn save(
         &self,
         owner: Uuid,
