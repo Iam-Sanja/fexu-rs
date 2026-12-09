@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Reject incomplete or undeclared media field sets in configured reserved admin adapters before staging or deletion.
+
 - Honor the native write gate when rendering related-table and inline creation links.
 
 - Hide relation-popup add, change and delete controls for reserved-media targets while preserving read links.

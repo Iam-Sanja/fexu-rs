@@ -7,8 +7,8 @@ use fexu_db::driver::TransactionTrait;
 use fexu_db::DeleteOutcome;
 use fexu_forms::{finish_reserved_media, ReservedMediaFinishError};
 use fexu_storage::{
-    BoundMedia, DetachedMediaPolicy, MediaRef, ReferenceLedger, ReferencedCommitReport, Storage,
-    UploadPlan,
+    BoundMedia, DetachedMediaPolicy, MediaRef, PlannedField, ReferenceLedger,
+    ReferencedCommitReport, Storage, UploadPlan,
 };
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -24,6 +24,7 @@ pub enum AdminMediaError {
 /// The caller must authenticate the session and verify CSRF before calling.
 /// The ledger must use the same database as state and the original storage
 /// namespace. Project actual complete row bindings, including absent fields.
+/// Configured media fields must exactly match the plan before staging.
 /// The payload builder must write the proposed bindings and only authorized
 /// fields. All other writers must cooperate; built-in routes are unchanged.
 /// Cleanup requires independently authorized deletion and settled writes.
@@ -58,6 +59,7 @@ where
         .await
         .map_err(AdminMediaError::Access)?;
     let scope = http::access_scope(model.as_ref(), user, true);
+    check_declared_plan(registry, model_key, &plan).map_err(AdminMediaError::Access)?;
     finish_reserved_media(
         plan,
         storage,
@@ -153,6 +155,7 @@ where
     http::reserved_gate(state, registry, user, model.as_ref(), "create")
         .await
         .map_err(AdminMediaError::Access)?;
+    check_declared_plan(registry, model_key, &plan).map_err(AdminMediaError::Access)?;
     finish_reserved_media(
         plan,
         storage,
@@ -233,6 +236,10 @@ where
     }
     let model = registry.find(model_key).ok_or(FexuError::NotFound)?;
     http::reserved_gate(state, registry, user, model.as_ref(), "delete").await?;
+    check_declared_fields(
+        registry.reserved_media_fields(model_key),
+        previous.iter().map(|field| field.field.as_str()),
+    )?;
     let scope = http::access_scope(model.as_ref(), user, true);
     let tx = state.db.begin().await.map_err(FexuError::database)?;
     let result = async {
@@ -284,6 +291,40 @@ where
     }
     .await;
     fexu_db::conclude(tx, result, FexuError::database).await
+}
+
+// Preserve the original explicit adapter contract for models without a declaration.
+fn check_declared_fields<'a>(
+    declared: &[&str],
+    supplied: impl Iterator<Item = &'a str>,
+) -> Result<(), FexuError> {
+    if declared.is_empty() {
+        return Ok(());
+    }
+    let supplied: Vec<_> = supplied.collect();
+    let complete = declared.iter().all(|name| supplied.contains(name));
+    if supplied.len() != declared.len() || !complete {
+        return Err(FexuError::Validation(
+            "media fields do not match the admin declaration".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn check_declared_plan(
+    registry: &AdminRegistry,
+    model_key: &str,
+    plan: &UploadPlan,
+) -> Result<(), FexuError> {
+    check_declared_fields(
+        registry.reserved_media_fields(model_key),
+        plan.fields().map(|decision| match decision {
+            PlannedField::Absent { field }
+            | PlannedField::Keep { field, .. }
+            | PlannedField::Remove { field, .. }
+            | PlannedField::Stage { field, .. } => field,
+        }),
+    )
 }
 
 fn same_bindings(actual: &[BoundMedia], expected: &[BoundMedia]) -> bool {
