@@ -36,3 +36,5 @@ Pages always represents the **latest development manual**, not a version-frozen 
 ## Release steps
 
 Before release, test the exact candidate SHA, build all packages, review 16 crate versions and internal dependencies, run cross-version upgrade tests and tokenless preflight, and obtain explicit maintainer approval. A published GitHub Release triggers crates.io trusted publishing. After release, verify registry versions and clean any obsolete "not yet published" language without moving release tags.
+
+The Pages workflow checks the exact uploaded artifact ID through the workflow-run artifacts API before deployment, using read-only Actions permission and at most 12 checks separated by five seconds. If the artifact is not visible, publication fails explicitly; rerun the failed workflow after checking the logs. This mitigates observed artifact visibility delays but does not guarantee GitHub service availability. Live deployment validation requires a main push or authorized dispatch.

@@ -20,3 +20,5 @@ The published 0.2.0 CLI generates projects with `fexu = "=0.2.0"` (plus `admin-u
 GitHub source and crates.io are different distribution channels. The README's dynamic crates.io badges show **published** registry versions, not unreleased code. All 16 workspace crates and internal dependencies use the unpublished `0.3.0-dev.1` source version. Registry scaffolding and published installation instructions remain on `0.2.0`. Never imply that a development version is already published.
 
 The online manual follows the latest `main` when its GitHub Pages deployment succeeds; it is **not** a frozen documentation snapshot of a release tag. To consult an immutable 0.2.0 source snapshot, use [the tagged manual](https://github.com/Iam-Sanja/fexu-rs/tree/v0.2.0/manual).
+
+If a Pages deployment is delayed or fails, the online manual may lag behind the repository. Consult the [current manual source](https://github.com/Iam-Sanja/fexu-rs/tree/main/manual) and the [publication workflow status](https://github.com/Iam-Sanja/fexu-rs/actions/workflows/docs-pages-preview.yml). The published crate version and release snapshot are unaffected.
