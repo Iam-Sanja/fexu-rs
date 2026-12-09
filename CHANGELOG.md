@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Hide relation-popup add, change and delete controls for reserved-media targets while preserving read links.
+
 - Hide the native model-list create link for reserved-media models using the existing write gate.
 
 - Replace yanked `sha2` 0.11.2 and `pin-project-lite` 0.2.17 with non-yanked 0.11.3 and 0.2.19 respectively.

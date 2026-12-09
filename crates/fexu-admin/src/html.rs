@@ -8299,9 +8299,9 @@ async fn related_links(
         "key": key,
         "id": current,
         "can_view": permit(auth, user, target.meta(), "read").await.is_ok(),
-        "can_change": permit(auth, user, target.meta(), "update").await.is_ok(),
-        "can_add": permit(auth, user, target.meta(), "create").await.is_ok(),
-        "can_delete": permit(auth, user, target.meta(), "delete").await.is_ok()
+        "can_change": gate(state, registry, user, target.as_ref(), "update").await.is_ok(),
+        "can_add": gate(state, registry, user, target.as_ref(), "create").await.is_ok(),
+        "can_delete": gate(state, registry, user, target.as_ref(), "delete").await.is_ok()
     })
 }
 

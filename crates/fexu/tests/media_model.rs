@@ -40,6 +40,19 @@ struct MediaListRow {
     file: Option<Uuid>,
 }
 
+#[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
+#[fexu(
+    table = "media_link_rows",
+    admin = true,
+    permissions = "media_link_rows"
+)]
+struct MediaLinkRow {
+    #[field(primary_key, auto)]
+    id: Uuid,
+    #[field(foreign_key = "media_list_rows.id", on_delete = "restrict")]
+    target: Uuid,
+}
+
 #[derive(Debug, fexu::FexuForm)]
 #[form(model = MediaDocument, media = "file")]
 struct MediaDocumentForm {
@@ -136,12 +149,35 @@ async fn admin_request(
         .0
 }
 
+async fn admin_html(port: u16, path: &'static str, session: &fexu::auth::IssuedSession) -> String {
+    let cookie = session.token.clone();
+    tokio::task::spawn_blocking(move || {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream
+            .set_read_timeout(Some(std::time::Duration::from_secs(30)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nCookie: fexu_session={cookie}\r\n\r\n"
+        )
+        .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        response
+    })
+    .await
+    .unwrap()
+}
+
 async fn list_edit_boundary(
     db: &fexu::db::driver::DatabaseConnection,
     auth: &fexu::auth::AuthService,
     session: &fexu::auth::IssuedSession,
 ) {
-    let registry = fexu::admin::AdminRegistry::new().add::<MediaListRow>();
+    let registry = fexu::admin::AdminRegistry::new()
+        .add::<MediaListRow>()
+        .add::<MediaLinkRow>();
     let model = registry.find("media_list_rows").unwrap();
     let ordinary = fexu::admin::ModelAdmin::new("media_list_rows")
         .list_display(&["title"])
@@ -178,28 +214,21 @@ async fn list_edit_boundary(
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
-        let cookie = session.token.clone();
-        let response = tokio::task::spawn_blocking(move || {
-            use std::io::{Read, Write};
-            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            stream
-                .set_read_timeout(Some(std::time::Duration::from_secs(30)))
-                .unwrap();
-            write!(
-                stream,
-                "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nCookie: fexu_session={cookie}\r\n\r\n"
-            )
-            .unwrap();
-            let mut response = String::new();
-            stream.read_to_string(&mut response).unwrap();
-            response
-        })
-        .await
-        .unwrap();
+        let response = admin_html(port, path, session).await;
         assert!(response.starts_with("HTTP/1.1 200"));
         assert_eq!(response.contains("data-row-save="), editable);
         let html = response.replace("&#x2F;", "/");
         assert_eq!(html.contains(&format!("href=\"{path}/new\"")), editable);
+        let relation = admin_html(port, "/admin/models/media_link_rows/new", session).await;
+        assert!(relation.starts_with("HTTP/1.1 200"));
+        assert!(relation.contains("data-related=\"view\""));
+        for control in ["add", "change", "delete"] {
+            assert_eq!(
+                relation.contains(&format!("data-related=\"{control}\"")),
+                editable,
+                "relation control {control}"
+            );
+        }
         if !editable {
             let status = admin_request(
                 port,
@@ -349,6 +378,12 @@ async fn contract(url: &str) {
     db.execute(Statement::from_string(
         backend,
         MediaListRow::schema_sql(kind),
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::from_string(
+        backend,
+        MediaLinkRow::schema_sql(kind),
     ))
     .await
     .unwrap();
