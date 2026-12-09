@@ -262,8 +262,8 @@ where
             return Err(FexuError::NotFound);
         }
         if !same_bindings(&project(&current), previous)
-                || !stored_bindings_match(registry, model_key, &current, previous)
-            {
+            || !stored_bindings_match(registry, model_key, &current, previous)
+        {
             return Err(FexuError::Validation("stale media bindings".into()));
         }
         if model.delete_in(&tx, id, &scope, user).await? != DeleteOutcome::Deleted {
