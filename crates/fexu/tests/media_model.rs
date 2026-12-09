@@ -656,7 +656,10 @@ async fn contract(url: &str) {
     // A wrong cleanup destination must not retire an ID or record a receipt.
     ledger.abandon_upload(candidate).await.unwrap();
     assert!(ledger.cleanup_abandoned(&other, candidate).await.is_err());
-    assert!(ledger.cleanup_local_residue(&other, candidate).await.is_err());
+    assert!(ledger
+        .cleanup_local_residue(&other, candidate)
+        .await
+        .is_err());
     assert!(ledger
         .cleanup_abandoned_page(&other, None, 10)
         .await
