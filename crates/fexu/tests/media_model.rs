@@ -1066,6 +1066,61 @@ async fn contract(url: &str) {
         .await
         .unwrap();
     assert_eq!(events.len(), 1);
+    // A caller projection cannot hide a real stored UUID.
+    let pretend_empty = |_: &fexu::serde_json::Value| {
+        vec![BoundMedia {
+            field: "file".into(),
+            media: None,
+        }]
+    };
+    let failed = fexu::admin::update_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        row.id,
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        DetachedMediaPolicy::Retain,
+        pretend_empty,
+        |_, _| panic!("stale stored UUID must not reach payload"),
+    )
+    .await
+    .unwrap_err();
+    let fexu::admin::AdminMediaError::Save(ReservedMediaFinishError::Save(error)) = failed else {
+        panic!("expected stored UUID validation failure");
+    };
+    assert!(matches!(error.failure, ReferencedSaveFailure::Model(_)));
+    assert_eq!(error.candidates.len(), 1);
+    assert_eq!(
+        ledger.upload_state(error.candidates[0]).await.unwrap(),
+        Some(UploadState::Staged)
+    );
+    assert!(matches!(
+        fexu::admin::delete_reserved_admin_media(
+            &state,
+            &registry,
+            &user,
+            "media_documents",
+            row.id,
+            &pretend_empty(&fexu::serde_json::Value::Null),
+            pretend_empty,
+            DetachedMediaPolicy::Cleanup,
+        )
+        .await,
+        Err(FexuError::Validation(_))
+    ));
+    assert_eq!(
+        MediaDocument::get(&db, row.id).await.unwrap().unwrap().file,
+        Some(admin_media.id)
+    );
+    assert_eq!(
+        ledger.upload_state(admin_media).await.unwrap(),
+        Some(UploadState::Committed)
+    );
     let create_body = |bound: &[BoundMedia]| {
         let mut body = fexu::serde_json::Map::new();
         body.insert("owner".into(), fexu::serde_json::json!(owner));
@@ -1075,6 +1130,42 @@ async fn contract(url: &str) {
         );
         Ok(body)
     };
+    // Even a projection that echoes the proposed UUID cannot mask a wrong write.
+    let claimed = std::sync::Mutex::new(None);
+    let failed = fexu::admin::create_reserved_admin_media(
+        &state,
+        &registry,
+        &user,
+        "media_documents",
+        plan(),
+        &storage,
+        &ledger,
+        now,
+        600,
+        |_| {
+            vec![BoundMedia {
+                field: "file".into(),
+                media: *claimed.lock().unwrap(),
+            }]
+        },
+        |bound| {
+            *claimed.lock().unwrap() = bound[0].media;
+            let mut body = create_body(bound)?;
+            body.insert("file".into(), fexu::serde_json::Value::Null);
+            Ok(body)
+        },
+    )
+    .await
+    .unwrap_err();
+    let fexu::admin::AdminMediaError::Save(ReservedMediaFinishError::Save(error)) = failed else {
+        panic!("expected incorrect created UUID failure");
+    };
+    assert!(matches!(error.failure, ReferencedSaveFailure::Model(_)));
+    assert_eq!(error.candidates.len(), 1);
+    assert_eq!(
+        ledger.upload_state(error.candidates[0]).await.unwrap(),
+        Some(UploadState::Staged)
+    );
     let (created, report) = fexu::admin::create_reserved_admin_media(
         &state,
         &registry,

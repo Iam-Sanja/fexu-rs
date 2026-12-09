@@ -25,6 +25,7 @@ pub enum AdminMediaError {
 /// The ledger must use the same database as state and the original storage
 /// namespace. Project actual complete row bindings, including absent fields.
 /// Configured media fields must exactly match the plan before staging.
+/// Stored UUIDs must also match the previous and proposed bindings.
 /// The payload builder must write the proposed bindings and only authorized
 /// fields. All other writers must cooperate; built-in routes are unchanged.
 /// Cleanup requires independently authorized deletion and settled writes.
@@ -79,7 +80,9 @@ where
             {
                 return Err(FexuError::NotFound);
             }
-            if !same_bindings(&project(&current), previous) {
+            if !same_bindings(&project(&current), previous)
+                || !stored_bindings_match(registry, model_key, &current, previous)
+            {
                 return Err(FexuError::Validation("stale media bindings".into()));
             }
             let body = payload(&current, bound)?;
@@ -99,7 +102,9 @@ where
             let mut updated = model
                 .update_in(tx, id, Value::Object(body), &scope, user)
                 .await?;
-            if !same_bindings(&project(&updated), bound) {
+            if !same_bindings(&project(&updated), bound)
+                || !stored_bindings_match(registry, model_key, &updated, bound)
+            {
                 return Err(FexuError::Validation("incorrect media bindings".into()));
             }
             audit::insert(
@@ -182,7 +187,9 @@ where
                 return Err(FexuError::Forbidden);
             }
             let mut created = model.create_in(tx, Value::Object(body), user).await?;
-            if !same_bindings(&project(&created), bound) {
+            if !same_bindings(&project(&created), bound)
+                || !stored_bindings_match(registry, model_key, &created, bound)
+            {
                 return Err(FexuError::Validation("incorrect media bindings".into()));
             }
             let id = created
@@ -254,7 +261,9 @@ where
         {
             return Err(FexuError::NotFound);
         }
-        if !same_bindings(&project(&current), previous) {
+        if !same_bindings(&project(&current), previous)
+                || !stored_bindings_match(registry, model_key, &current, previous)
+            {
             return Err(FexuError::Validation("stale media bindings".into()));
         }
         if model.delete_in(&tx, id, &scope, user).await? != DeleteOutcome::Deleted {
@@ -325,6 +334,28 @@ fn check_declared_plan(
             | PlannedField::Stage { field, .. } => field,
         }),
     )
+}
+
+// A configured UUID column must agree with the proposed or previous binding.
+// Namespace/owner selection remains the caller's responsibility.
+fn stored_bindings_match(
+    registry: &AdminRegistry,
+    model_key: &str,
+    row: &Value,
+    bindings: &[BoundMedia],
+) -> bool {
+    registry.reserved_media_fields(model_key).iter().all(|name| {
+        let Some(binding) = bindings.iter().find(|field| field.field == *name) else {
+            return false;
+        };
+        match (row.get(*name), binding.media) {
+            (Some(Value::Null), None) => true,
+            (Some(Value::String(value)), Some(media)) => {
+                Uuid::parse_str(value).ok() == Some(media.id)
+            }
+            _ => false,
+        }
+    })
 }
 
 fn same_bindings(actual: &[BoundMedia], expected: &[BoundMedia]) -> bool {
