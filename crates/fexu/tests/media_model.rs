@@ -53,6 +53,33 @@ struct MediaLinkRow {
     target: Uuid,
 }
 
+#[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
+#[fexu(
+    table = "media_table_parents",
+    admin = true,
+    permissions = "media_table_parents"
+)]
+struct MediaTableParent {
+    #[field(primary_key, auto)]
+    id: Uuid,
+    title: String,
+}
+
+#[derive(Debug, fexu::FexuModel, fexu::serde::Serialize, fexu::serde::Deserialize)]
+#[fexu(
+    table = "media_table_children",
+    admin = true,
+    permissions = "media_table_children"
+)]
+struct MediaTableChild {
+    #[field(primary_key, auto)]
+    id: Uuid,
+    #[field(foreign_key = "media_table_parents.id", on_delete = "restrict")]
+    parent: Uuid,
+    title: String,
+    file: Option<Uuid>,
+}
+
 #[derive(Debug, fexu::FexuForm)]
 #[form(model = MediaDocument, media = "file")]
 struct MediaDocumentForm {
@@ -149,7 +176,8 @@ async fn admin_request(
         .0
 }
 
-async fn admin_html(port: u16, path: &'static str, session: &fexu::auth::IssuedSession) -> String {
+async fn admin_html(port: u16, path: &str, session: &fexu::auth::IssuedSession) -> String {
+    let path = path.to_owned();
     let cookie = session.token.clone();
     tokio::task::spawn_blocking(move || {
         use std::io::{Read, Write};
@@ -249,6 +277,67 @@ async fn list_edit_boundary(
     assert_eq!(unchanged.file, None);
 }
 
+async fn related_table_boundary(
+    db: &fexu::db::driver::DatabaseConnection,
+    auth: &fexu::auth::AuthService,
+    session: &fexu::auth::IssuedSession,
+) {
+    let registry = fexu::admin::AdminRegistry::new()
+        .add::<MediaTableParent>()
+        .add::<MediaTableChild>();
+    let parent_model = registry.find("media_table_parents").unwrap();
+    let parent_config = fexu::admin::ModelAdmin::new("media_table_parents")
+        .related_table("documents", "media_table_children", "parent", "Documents")
+        .check(parent_model.meta(), parent_model.columns())
+        .unwrap();
+    let child_model = registry.find("media_table_children").unwrap();
+    let child_config = fexu::admin::ModelAdmin::new("media_table_children")
+        .reserved_media(&["file"])
+        .check(child_model.meta(), child_model.columns())
+        .unwrap();
+    let registry = registry.configure(parent_config).unwrap();
+    let ordinary = registry.clone().seal().unwrap();
+    let reserved = registry.configure(child_config).unwrap().seal().unwrap();
+    let parent = MediaTableParent::create(
+        db,
+        MediaTableParentCreate {
+            title: "Parent".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let child = MediaTableChild::create(
+        db,
+        MediaTableChildCreate {
+            parent: parent.id,
+            title: "Related document".into(),
+            file: None,
+        },
+    )
+    .await
+    .unwrap();
+    let path = format!("/admin/models/media_table_parents/{}", parent.id);
+    let child_path = format!("/admin/models/media_table_children/{}", child.id);
+    for (registry, writable) in [(ordinary, true), (reserved, false)] {
+        let app = fexu::App::new(db.clone())
+            .with_auth(auth.clone())
+            .with_admin(registry);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app.into_router()).await });
+        let response = admin_html(port, &path, session).await;
+        assert!(response.starts_with("HTTP/1.1 200"));
+        let html = response.replace("&#x2F;", "/");
+        assert!(html.contains(&format!("href=\"{child_path}\"")));
+        assert_eq!(
+            html.contains("href=\"/admin/models/media_table_children/new\""),
+            writable
+        );
+        server.abort();
+        let _ = server.await;
+    }
+}
+
 async fn reserved_admin_http_boundary(
     db: &fexu::db::driver::DatabaseConnection,
     auth: &fexu::auth::AuthService,
@@ -261,6 +350,7 @@ async fn reserved_admin_http_boundary(
         .await
         .unwrap();
     list_edit_boundary(db, auth, &session).await;
+    related_table_boundary(db, auth, &session).await;
     // Stage a real bulk deletion before the reserved-media declaration takes effect.
     let old_app = fexu::App::new(db.clone())
         .with_auth(auth.clone())
@@ -384,6 +474,18 @@ async fn contract(url: &str) {
     db.execute(Statement::from_string(
         backend,
         MediaLinkRow::schema_sql(kind),
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::from_string(
+        backend,
+        MediaTableParent::schema_sql(kind),
+    ))
+    .await
+    .unwrap();
+    db.execute(Statement::from_string(
+        backend,
+        MediaTableChild::schema_sql(kind),
     ))
     .await
     .unwrap();

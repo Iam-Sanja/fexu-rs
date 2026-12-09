@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Honor the native write gate when rendering related-table and inline creation links.
+
 - Hide relation-popup add, change and delete controls for reserved-media targets while preserving read links.
 
 - Hide the native model-list create link for reserved-media models using the existing write gate.
