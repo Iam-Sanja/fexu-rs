@@ -213,6 +213,13 @@ impl UploadPlan {
                 candidates: Vec::new(),
             });
         }
+        ledger
+            .verify_storage(storage)
+            .await
+            .map_err(|error| ReservedStageError {
+                error,
+                candidates: Vec::new(),
+            })?;
         let destination = storage.destination().map_err(|error| ReservedStageError {
             error,
             candidates: Vec::new(),
@@ -419,12 +426,14 @@ pub enum DetachedMediaPolicy {
 }
 
 impl ReservedStagedMedia {
-    fn check_destination<S: Storage + ?Sized, E>(
+    async fn check_destination<S: Storage + ?Sized, E>(
         &self,
         storage: &S,
     ) -> Result<(), ReferencedSaveError<E>> {
         let actual = storage.destination();
-        if matches!(actual, Ok(ref value) if value == &self.destination) {
+        if matches!(actual, Ok(ref value) if value == &self.destination)
+            && self.ledger.verify_storage(storage).await.is_ok()
+        {
             return Ok(());
         }
         Err(ReferencedSaveError {
@@ -462,7 +471,7 @@ impl ReservedStagedMedia {
             &[BoundMedia],
         ) -> Result<T, E>,
     {
-        self.check_destination(storage)?;
+        self.check_destination(storage).await?;
         self.staged
             .commit_with_enrollment(
                 storage,
@@ -493,7 +502,7 @@ impl ReservedStagedMedia {
             &[BoundMedia],
         ) -> Result<T, E>,
     {
-        self.check_destination(storage)?;
+        self.check_destination(storage).await?;
         self.staged
             .commit_with_enrollment(storage, self.ledger.database(), true, policy, save)
             .await
