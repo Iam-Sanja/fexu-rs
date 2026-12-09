@@ -653,6 +653,35 @@ async fn contract(url: &str) {
     );
     assert!(!other.exists(owner, candidate.id).await.unwrap());
     assert!(storage.exists(owner, candidate.id).await.unwrap());
+    // A wrong cleanup destination must not retire an ID or record a receipt.
+    ledger.abandon_upload(candidate).await.unwrap();
+    assert!(ledger.cleanup_abandoned(&other, candidate).await.is_err());
+    assert!(ledger.cleanup_local_residue(&other, candidate).await.is_err());
+    assert!(ledger
+        .cleanup_abandoned_page(&other, None, 10)
+        .await
+        .is_err());
+    assert!(ledger
+        .cleanup_abandoned_batch(&other, None, 10, 1)
+        .await
+        .is_err());
+    assert!(ledger
+        .cleanup_local_quota_batch(&other, None, 10, 1)
+        .await
+        .is_err());
+    assert!(ledger
+        .cleanup_and_release_local_quota(&other, candidate)
+        .await
+        .is_err());
+    assert!(ledger.cleanup_receipt(candidate).await.unwrap().is_none());
+    assert!(!other_root.join(owner.to_string()).exists());
+    assert!(storage.exists(owner, candidate.id).await.unwrap());
+    assert!(ledger
+        .cleanup_and_release_local_quota(&storage, candidate)
+        .await
+        .unwrap());
+    assert!(ledger.cleanup_receipt(candidate).await.unwrap().is_some());
+    assert!(!storage.exists(owner, candidate.id).await.unwrap());
     // Reopening the same canonical root is allowed.
     let reopened = LocalStorage::open(&root, 64, &["text/plain"]).unwrap();
     let staged = plan()

@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-09. Reviewed baseline: `93031c4`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-10. Reviewed baseline: `340e410`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -95,4 +95,6 @@ Pages publication reliability: check the exact uploaded artifact ID via the run-
 
 Reserved staging records the configured storage destination in memory and checks it before either commit path. Built-in local roots use canonical paths; S3 uses the normalized endpoint and bucket. Unknown custom destinations retain the legacy contract when both sides are unknown. Shared SQLite/PostgreSQL local mismatch regressions passed all 19 checks in #350. This is not a durable ledger binding, physical identity proof or cleanup guard.
 
-Explicit `ReferenceLedger::bind_storage` records one configured destination in an initialized ledger without automatic adoption or rebinding. Reserved staging and commit verify the durable binding; unbound initialized ledgers retain their caller-managed contract. Shared SQLite/PostgreSQL binding and wrong-root regressions are pending CI. Existing installations must run explicit initialization before using the updated reserved paths; first binding requires offline reconciliation. Cleanup and other storage operations are not yet guarded by this binding.
+Explicit `ReferenceLedger::bind_storage` records one configured destination in an initialized ledger without automatic adoption or rebinding. Reserved staging and commit verify the durable binding; unbound initialized ledgers retain their caller-managed contract. Shared SQLite/PostgreSQL binding and wrong-root regressions passed all 19 checks in #351. Existing installations must run explicit initialization before using the updated reserved paths; first binding requires offline reconciliation. At the #351 boundary, cleanup and other storage operations were not yet guarded by this binding.
+
+Ledger cleanup entry points now verify the configured durable destination before retirement, receipt handling, storage I/O or quota release. Both bounded worker paths reject a mismatched destination even for an empty page. Shared SQLite/PostgreSQL wrong-root and successful original-root cleanup regressions are pending CI. Unresolved-upload recovery, legacy adoption and standalone raw storage operations remain outside this guard.

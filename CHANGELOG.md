@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Enforce persisted ledger destination binding before cleanup, batch cleanup, local quota release and S3 fencing/release.
+
 - Add explicit persistent ledger destination binding, with reserved staging and commit checks before enrollment or model writes.
 
 - Reject reserved staged commits to a different configured local root or S3 endpoint/bucket before the model transaction.

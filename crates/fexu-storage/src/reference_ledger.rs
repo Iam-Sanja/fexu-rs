@@ -1717,6 +1717,7 @@ impl ReferenceLedger {
         after: Option<MediaRef>,
         limit: u32,
     ) -> Result<Vec<AbandonedCleanupItem>, StorageError> {
+        self.verify_storage(storage).await?;
         let candidates = self.abandoned_candidates(after, limit).await?;
         let mut results = Vec::with_capacity(candidates.len());
         for media in candidates {
@@ -1738,6 +1739,7 @@ impl ReferenceLedger {
         page_size: u32,
         max_pages: u32,
     ) -> Result<CleanupBatch, StorageError> {
+        self.verify_storage(storage).await?;
         if !(1..=16).contains(&max_pages)
             || !(1..=1000).contains(&page_size)
             || page_size * max_pages > 1000
@@ -1788,6 +1790,7 @@ impl ReferenceLedger {
         page_size: u32,
         max_pages: u32,
     ) -> Result<LocalQuotaCleanupBatch, StorageError> {
+        self.verify_storage(storage).await?;
         if !(1..=16).contains(&max_pages)
             || !(1..=1000).contains(&page_size)
             || page_size * max_pages > 1000
@@ -1860,6 +1863,7 @@ impl ReferenceLedger {
         storage: &S,
         media: MediaRef,
     ) -> Result<AbandonedCleanup, StorageError> {
+        self.verify_storage(storage).await?;
         if let Some(receipt) = self.cleanup_receipt(media).await? {
             return Ok(match receipt {
                 CleanupReceipt::Removed => AbandonedCleanup::Removed,
@@ -1916,6 +1920,7 @@ impl ReferenceLedger {
         storage: &crate::LocalStorage,
         media: MediaRef,
     ) -> Result<bool, StorageError> {
+        self.verify_storage(storage).await?;
         if self.upload_state(media).await? != Some(UploadState::Abandoned)
             || self.upload_fence_requested(media).await?
         {
@@ -1946,6 +1951,7 @@ impl ReferenceLedger {
         storage: &crate::S3Storage,
         media: MediaRef,
     ) -> Result<bool, StorageError> {
+        self.verify_storage(storage).await?;
         if self.upload_state(media).await? != Some(UploadState::Abandoned)
             || self.local_fence_requested(media).await?
         {
@@ -2001,6 +2007,7 @@ impl ReferenceLedger {
         storage: &crate::S3Storage,
         media: MediaRef,
     ) -> Result<bool, StorageError> {
+        self.verify_storage(storage).await?;
         if self.upload_state(media).await? != Some(UploadState::Abandoned)
             || !self.upload_fence_requested(media).await?
             || self.local_fence_requested(media).await?
@@ -2026,6 +2033,7 @@ impl ReferenceLedger {
         storage: &crate::LocalStorage,
         media: MediaRef,
     ) -> Result<AbandonedCleanup, StorageError> {
+        self.verify_storage(storage).await?;
         if self.upload_state(media).await? != Some(UploadState::Abandoned)
             || self.upload_fence_requested(media).await?
         {
@@ -2056,6 +2064,7 @@ impl ReferenceLedger {
         storage: &S,
         media: MediaRef,
     ) -> Result<AbandonedCleanup, StorageError> {
+        self.verify_storage(storage).await?;
         match self.check(media).await? {
             ReferenceDecision::Unknown => Ok(AbandonedCleanup::Unknown),
             ReferenceDecision::Referenced => Ok(AbandonedCleanup::Referenced),
