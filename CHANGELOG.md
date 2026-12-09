@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Wait for the exact uploaded GitHub Pages artifact to become visible before deploying the development manual, with bounded retries and explicit failure.
+
 - Add an optional checked reserved media owner column and verify row owner against media bindings inside explicit admin transactions.
 
 - Verify configured reserved media bindings against actual row UUIDs before update/delete and after create/update.

@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -47,13 +48,37 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
       - name: Upload Pages artifact
+        id: upload
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
+      - name: Wait for Pages artifact visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ARTIFACT_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Pages upload did not return a valid artifact ID."
+            exit 1
+          fi
+          for attempt in {1..12}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" \
+              --jq '.artifacts[] | select(.expired == false) | .id' | grep -Fx "$ARTIFACT_ID" > /dev/null; then
+              echo "Pages artifact is visible to the workflow-run API."
+              exit 0
+            fi
+            if [ "$attempt" -lt 12 ]; then
+              echo "Pages artifact not visible yet (attempt $attempt/12)."
+              sleep 5
+            fi
+          done
+          echo "::error::Uploaded Pages artifact did not become visible to the workflow-run API."
+          exit 1
       - name: Deploy current manual
         id: deployment
         uses: actions/deploy-pages@v5
       - name: Explain publication status
         run: |
-          echo "Deployed the current `main` manual. This is a moving development site, not a frozen release tag." >> "$GITHUB_STEP_SUMMARY"
+          echo 'Deployed the current main manual. This is a moving development site, not a frozen release tag.' >> "$GITHUB_STEP_SUMMARY"
           echo "This did not publish crates, create a release tag, or set a versioned-docs alias." >> "$GITHUB_STEP_SUMMARY"
