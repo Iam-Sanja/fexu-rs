@@ -11227,7 +11227,7 @@ async fn inline_sections(
                     }))
                 })
                 .collect::<Vec<_>>();
-            let can_create = permit(state.auth.as_ref().unwrap(), user, child.meta(), "create")
+            let can_create = gate(state, registry, user, child.as_ref(), "create")
                 .await
                 .is_ok();
             sections.push(json!({
@@ -11311,7 +11311,7 @@ async fn inline_sections(
                 }))
             })
             .collect::<Vec<_>>();
-        let can_create = permit(state.auth.as_ref().unwrap(), user, child.meta(), "create")
+        let can_create = gate(state, registry, user, child.as_ref(), "create")
             .await
             .is_ok();
         sections.push(json!({
