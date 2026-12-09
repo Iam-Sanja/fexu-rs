@@ -707,6 +707,14 @@ impl AdminRegistry {
             .unwrap_or_default()
     }
 
+    /// Optional trusted row column identifying the reserved media owner.
+    pub fn reserved_media_owner(&self, key: &str) -> Option<&'static str> {
+        self.configured
+            .iter()
+            .find(|item| item.key() == key)
+            .and_then(crate::configure::CheckedModelAdmin::reserved_media_owner)
+    }
+
     fn check_configured(&self) -> Result<(), ExtensionError> {
         for item in &self.configured {
             let Some(model) = self
@@ -719,6 +727,21 @@ impl AdminRegistry {
                     "The configured model is not registered.",
                 ));
             };
+            if let Some(owner) = item.reserved_media_owner() {
+                if item.reserved_media().is_empty()
+                    || item.reserved_media().contains(&owner)
+                    || !model.columns().iter().any(|column| {
+                        column.name == owner
+                            && column.kind == fexu_core::ColumnKind::Uuid
+                            && !column.nullable
+                    })
+                {
+                    return Err(ExtensionError::new(
+                        "admin.media",
+                        "Reserved media owner must be a distinct non-null UUID column.",
+                    ));
+                }
+            }
             if !item.reserved_media().is_empty() {
                 let valid = item.reserved_media().iter().all(|name| {
                     model.columns().iter().any(|column| {

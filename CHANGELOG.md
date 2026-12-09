@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add an optional checked reserved media owner column and verify row owner against media bindings inside explicit admin transactions.
+
 - Verify configured reserved media bindings against actual row UUIDs before update/delete and after create/update.
 
 - Reject incomplete or undeclared media field sets in configured reserved admin adapters before staging or deletion.
