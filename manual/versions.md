@@ -28,3 +28,5 @@ Development dependency maintenance replaces the yanked Serde family 1.0.229 with
 The development dependency audit at #354 passed with four informational unmaintained warnings concerning Chrono, Chrono-TZ, Chrono-TZ-Build and Humantime. Their removal requires coordinated compatibility work, not a routine patch update. See the [engineering assessment](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/security/unmaintained-dependencies.md). Published versions and supported installation commands are unchanged.
 
 The development branch is evaluating a maintained timezone library through test-only comparisons. This does not change application timezone configuration, public date/time types or published installation instructions.
+
+Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), notify 9.0.0 (CLI watch tooling), and setup-node 7.2.0 (CI only, Node 22 unchanged). These updates do not change published v0.2.0 or public configuration. Combined CI verification is pending.

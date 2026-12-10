@@ -173,4 +173,6 @@ Development dependency maintenance replaces yanked serde, serde_core and serde_d
 
 The remaining four informational unmaintained dependency warnings and their migration constraints are tracked in the [dependency maintenance assessment](docs/security/unmaintained-dependencies.md). A passing audit is not a production-readiness guarantee.
 
-The civil-time migration evaluation adds a test-only Jiff comparison against existing Chrono behavior. Production time handling and public APIs remain unchanged; CI verification is pending.
+The civil-time migration evaluation adds a test-only Jiff comparison against existing Chrono behavior. Production time handling and public APIs remain unchanged; The parity test and all 14 retrieved CI jobs passed in #356.
+
+Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), notify 9.0.0 (CLI watch tooling), and setup-node 7.2.0 (CI only, Node 22 unchanged). These updates do not change published v0.2.0 or public configuration. Combined CI verification is pending.
