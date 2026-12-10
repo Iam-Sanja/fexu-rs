@@ -660,7 +660,9 @@ async fn contract(url: &str) {
     assert!(recovery.is_err());
     let discard = ledger.abandon_unresolved_local(&other, candidate).await;
     assert!(discard.is_err());
-    let settled = ledger.recover_settled_local_discard(&other, candidate).await;
+    let settled = ledger
+        .recover_settled_local_discard(&other, candidate)
+        .await;
     assert!(settled.is_err());
     let adoption = ledger.adopt_legacy_quota(&other, candidate).await;
     assert!(adoption.is_err());
