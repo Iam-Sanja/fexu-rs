@@ -24,3 +24,7 @@ All four RustSec records classify the issue as unmaintained and list no patched 
 ## Scope and policy
 
 This assessment changes documentation only; it does not migrate any dependency or close a release acceptance criterion. Keep tracking in [#92](https://github.com/Iam-Sanja/fexu-rs/issues/92), [#93](https://github.com/Iam-Sanja/fexu-rs/issues/93) and [#94](https://github.com/Iam-Sanja/fexu-rs/issues/94). Reassess upstream releases before each implementation PR. The published v0.2.0 snapshot stays immutable. No release or production-readiness declaration follows from this assessment.
+
+## First executable evaluation
+
+After #355 passed all 19 checks, the first migration slice adds Jiff 1.1.1 only as a core dev-dependency, with bundled timezone data and system discovery disabled. The parity matrix compares existing civil conversion results and stable validation codes across seven representative zone/date combinations and all three fold choices. This is not a full timezone database equivalence proof; historical rules, supported ranges, input syntax and formatting still need review before production migration. CI is pending; no runtime change or warning removal is claimed.

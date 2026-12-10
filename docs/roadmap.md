@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-10. Reviewed baseline: `6026f7e`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-10. Reviewed baseline: `134c235`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -106,3 +106,5 @@ Security audit on main after #352 (run 48548959995) reported five vulnerabilitie
 Replace the three yanked Serde-family 1.0.229 releases with 1.0.230, using verified registry checksums and unchanged normal dependency and feature sets. The new family requires Rust 1.71, below workspace MSRV 1.89. All 19 checks passed in #354; the audit reports four informational unmaintained warnings and no yanked warnings.
 
 Remaining dependency maintenance: see [dependency maintenance assessment](security/unmaintained-dependencies.md) for verified dependency paths, upstream constraints and migration acceptance criteria. No patched release exists for these four informational advisories. Evaluate a Jiff-based civil-time slice separately from the public temporal API and SQL adapter migration; Tera 2 and object_store compatibility require independent review. Do not remove timezone, template or S3 functionality merely to eliminate warning counts.
+
+The dependency assessment passed all 19 checks in #355. A test-only Jiff 1.1.1 parity matrix now compares civil-time conversion against Chrono, including gaps, folds, fractional seconds, non-hour offsets and a skipped calendar day. Bundled timezone data is selected without system timezone discovery. CI is pending; production behavior, public Chrono types and all four unmaintained dependency paths remain unchanged.

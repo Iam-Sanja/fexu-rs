@@ -172,3 +172,5 @@ Development security maintenance: the mail dependency floor is `lettre 0.11.26`,
 Development dependency maintenance replaces yanked serde, serde_core and serde_derive 1.0.229 with 1.0.230; all 19 checks passed in #354.
 
 The remaining four informational unmaintained dependency warnings and their migration constraints are tracked in the [dependency maintenance assessment](docs/security/unmaintained-dependencies.md). A passing audit is not a production-readiness guarantee.
+
+The civil-time migration evaluation adds a test-only Jiff comparison against existing Chrono behavior. Production time handling and public APIs remain unchanged; CI verification is pending.

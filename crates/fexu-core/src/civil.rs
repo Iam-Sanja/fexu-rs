@@ -241,6 +241,51 @@ mod tests {
         ProjectTimeZone::parse("Europe/Berlin").unwrap()
     }
 
+    // Migration oracle only: production civil-time behavior stays unchanged.
+    #[test]
+    fn jiff_civil_conversion_parity() {
+        use jiff::tz::{AmbiguousOffset, TimeZone};
+
+        for (name, value) in [
+            ("Europe/Berlin", "2026-03-29T02:30:00"),
+            ("Europe/Berlin", "2026-10-25T02:30:00"),
+            ("Europe/Berlin", "2026-07-08T09:00:00.123456789"),
+            ("America/New_York", "2026-01-15T12:00:00"),
+            ("Asia/Kathmandu", "2026-01-15T12:00:00"),
+            ("Australia/Lord_Howe", "2026-04-05T01:45:00"),
+            ("Pacific/Apia", "2011-12-30T12:00:00"),
+        ] {
+            let zone = ProjectTimeZone::parse(name).unwrap();
+            let tz = TimeZone::get(name).unwrap();
+            let civil: jiff::civil::DateTime = value.parse().unwrap();
+            for fold in [None, Some(CivilFold::Earlier), Some(CivilFold::Later)] {
+                let ambiguous = tz.to_ambiguous_timestamp(civil);
+                let expected = match (ambiguous.offset(), fold) {
+                    (AmbiguousOffset::Gap { .. }, _) => Err("validation.datetime_gap"),
+                    (AmbiguousOffset::Fold { .. }, None) => Err("validation.datetime_ambiguous"),
+                    (AmbiguousOffset::Fold { .. }, Some(CivilFold::Earlier)) => {
+                        Ok(ambiguous.earlier().unwrap())
+                    }
+                    (AmbiguousOffset::Fold { .. }, Some(CivilFold::Later)) => {
+                        Ok(ambiguous.later().unwrap())
+                    }
+                    (AmbiguousOffset::Unambiguous { .. }, None) => {
+                        Ok(ambiguous.unambiguous().unwrap())
+                    }
+                    (AmbiguousOffset::Unambiguous { .. }, Some(_)) => {
+                        Err("validation.datetime_fold")
+                    }
+                };
+                let expected = expected.map(|stamp| {
+                    (stamp.as_second(), stamp.subsec_nanosecond() as u32)
+                });
+                let actual = parse_civil_datetime(value, zone, fold)
+                    .map(|stamp| (stamp.timestamp(), stamp.timestamp_subsec_nanos()));
+                assert_eq!(actual, expected, "{name} {value} {fold:?}");
+            }
+        }
+    }
+
     #[test]
     fn utc_zone_keeps_the_historical_local_contract() {
         let zone = ProjectTimeZone::utc();
