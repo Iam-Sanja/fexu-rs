@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-10. Reviewed baseline: `e40818f`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-10. Reviewed baseline: `8cb772c`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -99,6 +99,8 @@ Explicit `ReferenceLedger::bind_storage` records one configured destination in a
 
 Ledger cleanup entry points now verify the configured durable destination before retirement, receipt handling, storage I/O or quota release. Both bounded worker paths reject a mismatched destination even for an empty page. Shared SQLite/PostgreSQL wrong-root and successful original-root cleanup regressions passed all 19 checks in #352. At the #352 boundary, recovery, legacy adoption and standalone raw storage operations remained outside this guard.
 
-Bound ledger recovery and legacy quota adoption now verify the persisted destination before inspecting unresolved uploads, recovering settled writes, requesting local/S3 discard fences or reading legacy bytes. Settled-upload recovery inherits the inspection guard. Shared SQLite/PostgreSQL wrong-root regression coverage is pending CI; it exercises local entry points on a staged candidate. Raw storage and storage-independent ledger operations remain caller-managed, and configured identity is not proof of physical identity.
+Bound ledger recovery and legacy quota adoption now verify the persisted destination before inspecting unresolved uploads, recovering settled writes, requesting local/S3 discard fences or reading legacy bytes. Settled-upload recovery inherits the inspection guard. Shared SQLite/PostgreSQL wrong-root regression coverage passed all 19 checks in #353; it exercises local entry points on a staged candidate. Raw storage and storage-independent ledger operations remain caller-managed, and configured identity is not proof of physical identity.
 
-Security audit on main after #352 (run 48548959995) reported five vulnerabilities in lettre 0.11.24 (RUSTSEC-2026-0665 through RUSTSEC-2026-0669), all requiring >=0.11.26. The #353 branch raises the mail dependency floor and locks email-encoding 0.4.4; registry checksums and Rust 1.85 minimum verified against the crates.io index. Cargo resolution, tests and audit remain pending CI. No advisory exemptions. Yanked serde, serde_core and serde_derive 1.0.229 are additional allowed warnings requiring separate maintenance review.
+Security audit on main after #352 (run 48548959995) reported five vulnerabilities in lettre 0.11.24 (RUSTSEC-2026-0665 through RUSTSEC-2026-0669), all requiring >=0.11.26. The #353 branch raises the mail dependency floor and locks email-encoding 0.4.4; registry checksums and Rust 1.85 minimum verified against the crates.io index. Cargo resolution, tests and audit passed all 19 checks in #353. No advisory exemptions. Yanked serde, serde_core and serde_derive 1.0.229 are additional allowed warnings requiring separate maintenance review.
+
+Replace the three yanked Serde-family 1.0.229 releases with 1.0.230, using verified registry checksums and unchanged normal dependency and feature sets. The new family requires Rust 1.71, below workspace MSRV 1.89. CI and audit are pending; the four existing unmaintained dependency warnings remain separate work.
