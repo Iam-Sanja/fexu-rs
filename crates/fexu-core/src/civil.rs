@@ -134,7 +134,6 @@ pub fn parse_civil_datetime(
     }
 }
 
-
 // Keep Chrono's accepted syntax, exact zone names and public range. Jiff handles
 // candidate civil-time resolution; the caller retains legacy results on divergence.
 fn jiff_civil_datetime(
@@ -145,6 +144,9 @@ fn jiff_civil_datetime(
     use chrono::Datelike;
     use jiff::tz::{AmbiguousOffset, TimeZone};
 
+    if naive.nanosecond() >= 1_000_000_000 {
+        return None;
+    }
     let civil = jiff::civil::DateTime::new(
         i16::try_from(naive.year()).ok()?,
         naive.month() as i8,
@@ -184,20 +186,20 @@ fn chrono_civil_datetime(
     fold: Option<CivilFold>,
 ) -> Result<DateTime<Utc>, &'static str> {
     match zone.from_local_datetime(&naive) {
-    LocalResult::None => Err("validation.datetime_gap"),
-    LocalResult::Single(local) => {
-        if fold.is_some() {
-            Err("validation.datetime_fold")
-        } else {
-            Ok(local.with_timezone(&Utc))
+        LocalResult::None => Err("validation.datetime_gap"),
+        LocalResult::Single(local) => {
+            if fold.is_some() {
+                Err("validation.datetime_fold")
+            } else {
+                Ok(local.with_timezone(&Utc))
+            }
         }
+        LocalResult::Ambiguous(early, late) => match fold {
+            None => Err("validation.datetime_ambiguous"),
+            Some(CivilFold::Earlier) => Ok(early.with_timezone(&Utc)),
+            Some(CivilFold::Later) => Ok(late.with_timezone(&Utc)),
+        },
     }
-    LocalResult::Ambiguous(early, late) => match fold {
-        None => Err("validation.datetime_ambiguous"),
-        Some(CivilFold::Earlier) => Ok(early.with_timezone(&Utc)),
-        Some(CivilFold::Later) => Ok(late.with_timezone(&Utc)),
-    },
-}
 }
 
 /// Admin and filter entry. UTC keeps the historical parsers.
@@ -322,6 +324,18 @@ mod tests {
                 assert_eq!(actual, expected, "{name} {value} {fold:?}");
             }
         }
+    }
+
+    #[test]
+    fn jiff_unsupported_values_preserve_legacy_resolution() {
+        let zone = berlin();
+        let legacy_zone: chrono_tz::Tz = "Europe/Berlin".parse().unwrap();
+        let naive = parse_naive("2016-12-31T23:59:60").unwrap();
+        assert!(jiff_civil_datetime(naive, legacy_zone, None).is_none());
+        assert_eq!(
+            parse_civil_datetime("2016-12-31T23:59:60", zone, None),
+            chrono_civil_datetime(naive, legacy_zone, None)
+        );
     }
 
     #[test]
