@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-10. Reviewed baseline: `8cb772c`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-10. Reviewed baseline: `6026f7e`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -103,4 +103,6 @@ Bound ledger recovery and legacy quota adoption now verify the persisted destina
 
 Security audit on main after #352 (run 48548959995) reported five vulnerabilities in lettre 0.11.24 (RUSTSEC-2026-0665 through RUSTSEC-2026-0669), all requiring >=0.11.26. The #353 branch raises the mail dependency floor and locks email-encoding 0.4.4; registry checksums and Rust 1.85 minimum verified against the crates.io index. Cargo resolution, tests and audit passed all 19 checks in #353. No advisory exemptions. Yanked serde, serde_core and serde_derive 1.0.229 are additional allowed warnings requiring separate maintenance review.
 
-Replace the three yanked Serde-family 1.0.229 releases with 1.0.230, using verified registry checksums and unchanged normal dependency and feature sets. The new family requires Rust 1.71, below workspace MSRV 1.89. CI and audit are pending; the four existing unmaintained dependency warnings remain separate work.
+Replace the three yanked Serde-family 1.0.229 releases with 1.0.230, using verified registry checksums and unchanged normal dependency and feature sets. The new family requires Rust 1.71, below workspace MSRV 1.89. All 19 checks passed in #354; the audit reports four informational unmaintained warnings and no yanked warnings.
+
+Remaining dependency maintenance: see [dependency maintenance assessment](security/unmaintained-dependencies.md) for verified dependency paths, upstream constraints and migration acceptance criteria. No patched release exists for these four informational advisories. Evaluate a Jiff-based civil-time slice separately from the public temporal API and SQL adapter migration; Tera 2 and object_store compatibility require independent review. Do not remove timezone, template or S3 functionality merely to eliminate warning counts.
