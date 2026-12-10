@@ -1,0 +1,26 @@
+# Unmaintained dependency assessment
+
+Reviewed 2026-12-10 against main `6026f7e`. Evidence: [PR #354](https://github.com/Iam-Sanja/fexu-rs/pull/354), [Cargo audit job](https://github.com/Iam-Sanja/fexu-rs/pull/354/checks), workspace manifests, Cargo.lock, and official RustSec advisory database. The audit on #354 passed with four informational warnings; this is not a claim that the dependency graph has no future security risk.
+
+## Current dependency paths
+
+| Crate | Locked version | Advisory | Enabled dependency paths (lockfile) |
+| --- | --- | --- | --- |
+| chrono | 0.4.45 | [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) | Fexu public/core/admin/forms/jobs/db/migrations, SeaQuery, SQLx, Tera, object_store |
+| chrono-tz | 0.9.0 | [RUSTSEC-2026-0555](https://rustsec.org/advisories/RUSTSEC-2026-0555.html) | fexu-core and Tera 1.20.1 |
+| chrono-tz-build | 0.3.0 | [RUSTSEC-2026-0559](https://rustsec.org/advisories/RUSTSEC-2026-0559.html) | chrono-tz 0.9.0 |
+| humantime | 2.4.0 | [RUSTSEC-2026-0542](https://rustsec.org/advisories/RUSTSEC-2026-0542.html) | optional S3 backend via object_store 0.14.2 |
+
+All four RustSec records classify the issue as unmaintained and list no patched releases. Chrono's advisory recommends Jiff or time. The official registry index still lists Chrono 0.4.45 and Humantime 2.4.0 as their latest releases at review. Chrono-TZ 0.10.4 exists but is also affected; it cannot satisfy Tera 1.20.1's ^0.9 requirement. Its build dependency is optional under its default configuration, but changing only Fexu's direct version would leave the old Tera dependency path. Tera 2.4.0 registry metadata no longer lists Chrono or Chrono-TZ; it is a major-version migration, not a validated drop-in replacement. object_store 0.14.2 still requires Chrono and Humantime.
+
+## Migration order and acceptance
+
+1. Evaluate Jiff for civil-time interpretation in `crates/fexu-core/src/civil.rs`, preserving the existing public Chrono boundary initially. Validate IANA names, UTC, ambiguous folds, gaps, invalid zones, canonical serialization, precision and form/filter/display parity. Do not claim removal while transitive dependencies remain.
+2. Evaluate Tera 2 independently across admin and mail templates. Preserve escaping, filters, date behavior, template inheritance and rendered output; run browser and mail regressions. Confirm actual resolved features and MSRV before adopting.
+3. Plan the public temporal migration. `crates/fexu/src/lib.rs` reexports Chrono and its prelude types, generated timestamps use Chrono, and core traits and clock helpers expose it. Coordinate changes in model derives, SQLite/PostgreSQL value conversions, SeaQuery, SQLx, migrations, jobs and application examples. Require an explicit compatibility/upgrade policy and maintainer review before breaking public types.
+4. Track upstream object_store support for maintained time/duration dependencies. Do not drop S3 support or replace its conditional-write, TLS and recovery contracts just to silence an informational warning. Require optional-feature locked builds, TLS MinIO and recovery regressions for any replacement.
+5. Verify the complete locked graph on all targets and optional features. Preserve MSRV 1.89, cross-platform CI, PostgreSQL, SQLite, browser, published-version upgrade, security and documentation checks. Re-run cargo audit and record actual remaining warnings; no ignores or weakened audit gates.
+
+## Scope and policy
+
+This assessment changes documentation only; it does not migrate any dependency or close a release acceptance criterion. Keep tracking in [#92](https://github.com/Iam-Sanja/fexu-rs/issues/92), [#93](https://github.com/Iam-Sanja/fexu-rs/issues/93) and [#94](https://github.com/Iam-Sanja/fexu-rs/issues/94). Reassess upstream releases before each implementation PR. The published v0.2.0 snapshot stays immutable. No release or production-readiness declaration follows from this assessment.

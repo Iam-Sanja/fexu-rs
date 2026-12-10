@@ -169,4 +169,6 @@ The [online manual](https://iam-sanja.github.io/fexu-rs/) follows successful Pag
 
 Development security maintenance: the mail dependency floor is `lettre 0.11.26`, with `email-encoding 0.4.4` locked, to address RUSTSEC-2026-0665 through RUSTSEC-2026-0669 reported after #352 merged. All 19 checks passed in #353; this is not a new published crate release.
 
-Development dependency maintenance replaces yanked serde, serde_core and serde_derive 1.0.229 with 1.0.230; CI verification is pending.
+Development dependency maintenance replaces yanked serde, serde_core and serde_derive 1.0.229 with 1.0.230; all 19 checks passed in #354.
+
+The remaining four informational unmaintained dependency warnings and their migration constraints are tracked in the [dependency maintenance assessment](docs/security/unmaintained-dependencies.md). A passing audit is not a production-readiness guarantee.

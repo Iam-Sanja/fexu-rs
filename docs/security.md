@@ -55,3 +55,7 @@ An invalid user cookie on an unsafe browser POST is not replaced by an anonymous
 ## Admin
 
 The admin checks session, active user, staff, model right, object rule and write access CSRF. Path parameters are not unchecked to SQL identifiers. Sorting, searching and filtering are whitelists. Details and known limits are given in [admin-security.md](admin-security.md).
+
+## Dependency maintenance warnings
+
+The audit at PR #354 passed with four informational unmaintained warnings. See the [dependency maintenance assessment](security/unmaintained-dependencies.md) for the affected dependency paths, upstream advisory status and staged migration criteria. No advisory ignores or audit-policy changes are introduced by this assessment.

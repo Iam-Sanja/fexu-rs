@@ -23,4 +23,6 @@ The online manual follows the latest `main` when its GitHub Pages deployment suc
 
 If a Pages deployment is delayed or fails, the online manual may lag behind the repository. Consult the [current manual source](https://github.com/Iam-Sanja/fexu-rs/tree/main/manual) and the [publication workflow status](https://github.com/Iam-Sanja/fexu-rs/actions/workflows/docs-pages-preview.yml). The published crate version and release snapshot are unaffected.
 
-Development dependency maintenance replaces the yanked Serde family 1.0.229 with 1.0.230. CI verification is pending. This does not change the published 0.2.0 release or installation instructions.
+Development dependency maintenance replaces the yanked Serde family 1.0.229 with 1.0.230. All 19 checks passed in #354. This does not change the published 0.2.0 release or installation instructions.
+
+The development dependency audit at #354 passed with four informational unmaintained warnings concerning Chrono, Chrono-TZ, Chrono-TZ-Build and Humantime. Their removal requires coordinated compatibility work, not a routine patch update. See the [engineering assessment](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/security/unmaintained-dependencies.md). Published versions and supported installation commands are unchanged.
