@@ -30,3 +30,5 @@ fexu auth list-users
 Model-level permissions, route authorization and CSRF are separate concerns. An app route added with `UrlSet` is not automatically protected because it shares the application with the admin.
 
 For login, session expiry and form security, apply the framework's authentication checks to each relevant route. Use the [CLI reference](../reference/cli.md) for all user/role subcommands.
+
+Development source toward 0.3.0 raises the mail transport dependency to lettre 0.11.26 (with email-encoding 0.4.4) in response to RUSTSEC-2026-0665 through RUSTSEC-2026-0669. CI verification is pending; published 0.2.0 is unchanged. Review the dependency audit before deploying development source.
