@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Replace yanked serde, serde_core and serde_derive 1.0.229 with 1.0.230 and raise the workspace serde floor.
+
 - Raise lettre to 0.11.26 and lock email-encoding 0.4.4 for RUSTSEC-2026-0665 through RUSTSEC-2026-0669.
 
 - Verify persisted ledger destination before unresolved upload inspection, recovery, local/S3 discard and legacy quota adoption.

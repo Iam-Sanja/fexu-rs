@@ -167,4 +167,6 @@ PostgreSQL tests need `DATABASE_URL` on a **disposable** database. Do not point 
 [MIT](LICENSE-MIT). See [GOVERNANCE.md](GOVERNANCE.md).
 The [online manual](https://iam-sanja.github.io/fexu-rs/) follows successful Pages deployments from `main`. If publication is delayed, consult the [manual source](manual/index.md) or the immutable [v0.2.0 manual](https://github.com/Iam-Sanja/fexu-rs/tree/v0.2.0/manual).
 
-Development security maintenance: the mail dependency floor is `lettre 0.11.26`, with `email-encoding 0.4.4` locked, to address RUSTSEC-2026-0665 through RUSTSEC-2026-0669 reported after #352 merged. Verification is pending CI; this is not a new published crate release.
+Development security maintenance: the mail dependency floor is `lettre 0.11.26`, with `email-encoding 0.4.4` locked, to address RUSTSEC-2026-0665 through RUSTSEC-2026-0669 reported after #352 merged. All 19 checks passed in #353; this is not a new published crate release.
+
+Development dependency maintenance replaces yanked serde, serde_core and serde_derive 1.0.229 with 1.0.230; CI verification is pending.
