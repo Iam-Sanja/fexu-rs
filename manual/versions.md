@@ -26,3 +26,5 @@ If a Pages deployment is delayed or fails, the online manual may lag behind the 
 Development dependency maintenance replaces the yanked Serde family 1.0.229 with 1.0.230. All 19 checks passed in #354. This does not change the published 0.2.0 release or installation instructions.
 
 The development dependency audit at #354 passed with four informational unmaintained warnings concerning Chrono, Chrono-TZ, Chrono-TZ-Build and Humantime. Their removal requires coordinated compatibility work, not a routine patch update. See the [engineering assessment](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/security/unmaintained-dependencies.md). Published versions and supported installation commands are unchanged.
+
+The development branch is evaluating a maintained timezone library through test-only comparisons. This does not change application timezone configuration, public date/time types or published installation instructions.
