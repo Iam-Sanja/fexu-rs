@@ -653,6 +653,25 @@ async fn contract(url: &str) {
     );
     assert!(!other.exists(owner, candidate.id).await.unwrap());
     assert!(storage.exists(owner, candidate.id).await.unwrap());
+    // Recovery must reject a wrong destination before even inspecting state.
+    let inspection = ledger.inspect_unresolved(&other, candidate).await;
+    assert!(inspection.is_err());
+    let recovery = ledger.recover_settled_upload(&other, candidate).await;
+    assert!(recovery.is_err());
+    let discard = ledger.abandon_unresolved_local(&other, candidate).await;
+    assert!(discard.is_err());
+    let settled = ledger
+        .recover_settled_local_discard(&other, candidate)
+        .await;
+    assert!(settled.is_err());
+    let adoption = ledger.adopt_legacy_quota(&other, candidate).await;
+    assert!(adoption.is_err());
+    assert!(!ledger.local_fence_requested(candidate).await.unwrap());
+    assert_eq!(
+        ledger.upload_state(candidate).await.unwrap(),
+        Some(UploadState::Staged)
+    );
+    assert!(!other_root.join(owner.to_string()).exists());
     // A wrong cleanup destination must not retire an ID or record a receipt.
     ledger.abandon_upload(candidate).await.unwrap();
     assert!(ledger.cleanup_abandoned(&other, candidate).await.is_err());
