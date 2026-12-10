@@ -767,6 +767,7 @@ impl ReferenceLedger {
         storage: &S,
         media: MediaRef,
     ) -> Result<bool, StorageError> {
+        self.verify_storage(storage).await?;
         let (file, bytes) = storage.read(media.owner, media.id).await?;
         let size = i64::try_from(bytes.len()).map_err(|_| StorageError::TooLarge)?;
         if file.owner != media.owner
@@ -1090,6 +1091,7 @@ impl ReferenceLedger {
         storage: &crate::LocalStorage,
         media: MediaRef,
     ) -> Result<(), StorageError> {
+        self.verify_storage(storage).await?;
         let tx = self.db.begin().await.map_err(|_| StorageError::Failed)?;
         Self::lock_upload(&tx, media).await?;
         if Self::has_fence(&tx, media).await? {
@@ -1126,6 +1128,7 @@ impl ReferenceLedger {
         storage: &crate::LocalStorage,
         media: MediaRef,
     ) -> Result<(), StorageError> {
+        self.verify_storage(storage).await?;
         if !self.local_fence_requested(media).await?
             || self.upload_fence_requested(media).await?
             || !matches!(
@@ -1199,6 +1202,7 @@ impl ReferenceLedger {
         storage: &crate::S3Storage,
         media: MediaRef,
     ) -> Result<(), StorageError> {
+        self.verify_storage(storage).await?;
         self.request_upload_fence(media).await?;
         storage.fence_upload(media).await?;
         let tx = self.db.begin().await.map_err(|_| StorageError::Failed)?;
@@ -1269,6 +1273,7 @@ impl ReferenceLedger {
         storage: &S,
         media: MediaRef,
     ) -> Result<UploadObservation, StorageError> {
+        self.verify_storage(storage).await?;
         if self.upload_state(media).await? != Some(UploadState::Uploading) {
             return Ok(UploadObservation::NotUploading);
         }

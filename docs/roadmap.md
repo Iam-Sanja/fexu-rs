@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-10. Reviewed baseline: `340e410`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-10. Reviewed baseline: `e40818f`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -97,4 +97,6 @@ Reserved staging records the configured storage destination in memory and checks
 
 Explicit `ReferenceLedger::bind_storage` records one configured destination in an initialized ledger without automatic adoption or rebinding. Reserved staging and commit verify the durable binding; unbound initialized ledgers retain their caller-managed contract. Shared SQLite/PostgreSQL binding and wrong-root regressions passed all 19 checks in #351. Existing installations must run explicit initialization before using the updated reserved paths; first binding requires offline reconciliation. At the #351 boundary, cleanup and other storage operations were not yet guarded by this binding.
 
-Ledger cleanup entry points now verify the configured durable destination before retirement, receipt handling, storage I/O or quota release. Both bounded worker paths reject a mismatched destination even for an empty page. Shared SQLite/PostgreSQL wrong-root and successful original-root cleanup regressions are pending CI. Unresolved-upload recovery, legacy adoption and standalone raw storage operations remain outside this guard.
+Ledger cleanup entry points now verify the configured durable destination before retirement, receipt handling, storage I/O or quota release. Both bounded worker paths reject a mismatched destination even for an empty page. Shared SQLite/PostgreSQL wrong-root and successful original-root cleanup regressions passed all 19 checks in #352. At the #352 boundary, recovery, legacy adoption and standalone raw storage operations remained outside this guard.
+
+Bound ledger recovery and legacy quota adoption now verify the persisted destination before inspecting unresolved uploads, recovering settled writes, requesting local/S3 discard fences or reading legacy bytes. Settled-upload recovery inherits the inspection guard. Shared SQLite/PostgreSQL wrong-root regression coverage is pending CI; it exercises local entry points on a staged candidate. Raw storage and storage-independent ledger operations remain caller-managed, and configured identity is not proof of physical identity.
