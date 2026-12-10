@@ -27,4 +27,6 @@ This assessment changes documentation only; it does not migrate any dependency o
 
 ## First executable evaluation
 
-After #355 passed all 19 checks, the first migration slice adds Jiff 1.1.1 only as a core dev-dependency, with bundled timezone data and system discovery disabled. The parity matrix compares existing civil conversion results and stable validation codes across seven representative zone/date combinations and all three fold choices. This is not a full timezone database equivalence proof; historical rules, supported ranges, input syntax and formatting still need review before production migration. CI is pending; no runtime change or warning removal is claimed.
+After #355 passed all 19 checks, the first migration slice adds Jiff 1.1.1 only as a core dev-dependency, with bundled timezone data and system discovery disabled. The parity matrix compares existing civil conversion results and stable validation codes across seven representative zone/date combinations and all three fold choices. This is not a full timezone database equivalence proof; historical rules, supported ranges, input syntax and formatting still need review before production migration. PR #356 passed its parity test and all 14 retrieved CI jobs; no runtime change or warning removal is claimed.
+
+PR #335 was closed without merging: upgrading direct chrono-tz would retain the old Tera dependency and add a second unmaintained version. Continue with Jiff instead.

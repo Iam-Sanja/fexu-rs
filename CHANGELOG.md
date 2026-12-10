@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Update the optional Redis client to 1.8.4, CLI notify to 9.0.0 and CI setup-node action to 7.2.0 (Node 22 unchanged).
+
 - Add a test-only Jiff civil-time parity matrix as preparation for maintained timezone handling.
 
 - Replace yanked serde, serde_core and serde_derive 1.0.229 with 1.0.230 and raise the workspace serde floor.
