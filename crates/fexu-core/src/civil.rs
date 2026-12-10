@@ -276,9 +276,8 @@ mod tests {
                         Err("validation.datetime_fold")
                     }
                 };
-                let expected = expected.map(|stamp| {
-                    (stamp.as_second(), stamp.subsec_nanosecond() as u32)
-                });
+                let expected =
+                    expected.map(|stamp| (stamp.as_second(), stamp.subsec_nanosecond() as u32));
                 let actual = parse_civil_datetime(value, zone, fold)
                     .map(|stamp| (stamp.timestamp(), stamp.timestamp_subsec_nanos()));
                 assert_eq!(actual, expected, "{name} {value} {fold:?}");
