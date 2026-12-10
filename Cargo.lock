@@ -1732,8 +1732,10 @@ dependencies = [
  "jiff-core",
  "jiff-static",
  "jiff-tzdb",
+ "log",
  "portable-atomic",
  "portable-atomic-util",
+ "serde_core",
 ]
 
 [[package]]
@@ -1741,6 +1743,9 @@ name = "jiff-core"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "jiff-static"
