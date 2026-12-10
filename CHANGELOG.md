@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Promote Jiff to a runtime dependency for guarded civil-time resolution; preserve Chrono results on divergence and cover pre-epoch fractional seconds.
+
 - Update the optional Redis client to 1.8.4, CLI notify to 9.0.0 and CI setup-node action to 7.2.0 (Node 22 unchanged).
 
 - Add a test-only Jiff civil-time parity matrix as preparation for maintained timezone handling.

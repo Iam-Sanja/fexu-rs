@@ -124,22 +124,80 @@ pub fn parse_civil_datetime(
             }
             Ok(naive.and_utc())
         }
-        ZoneKind::Iana(zone) => match zone.from_local_datetime(&naive) {
-            LocalResult::None => Err("validation.datetime_gap"),
-            LocalResult::Single(local) => {
-                if fold.is_some() {
-                    Err("validation.datetime_fold")
-                } else {
-                    Ok(local.with_timezone(&Utc))
-                }
+        ZoneKind::Iana(zone) => {
+            let legacy = chrono_civil_datetime(naive, zone, fold);
+            match jiff_civil_datetime(naive, zone, fold) {
+                Some(candidate) if candidate == legacy => candidate,
+                _ => legacy,
             }
-            LocalResult::Ambiguous(early, late) => match fold {
-                None => Err("validation.datetime_ambiguous"),
-                Some(CivilFold::Earlier) => Ok(early.with_timezone(&Utc)),
-                Some(CivilFold::Later) => Ok(late.with_timezone(&Utc)),
-            },
-        },
+        }
     }
+}
+
+
+// Keep Chrono's accepted syntax, exact zone names and public range. Jiff handles
+// candidate civil-time resolution; the caller retains legacy results on divergence.
+fn jiff_civil_datetime(
+    naive: NaiveDateTime,
+    zone: chrono_tz::Tz,
+    fold: Option<CivilFold>,
+) -> Option<Result<DateTime<Utc>, &'static str>> {
+    use chrono::Datelike;
+    use jiff::tz::{AmbiguousOffset, TimeZone};
+
+    let civil = jiff::civil::DateTime::new(
+        i16::try_from(naive.year()).ok()?,
+        naive.month() as i8,
+        naive.day() as i8,
+        naive.hour() as i8,
+        naive.minute() as i8,
+        naive.second() as i8,
+        naive.nanosecond() as i32,
+    )
+    .ok()?;
+    let tz = TimeZone::get(zone.name()).ok()?;
+    let ambiguous = tz.to_ambiguous_timestamp(civil);
+    let stamp = match (ambiguous.offset(), fold) {
+        (AmbiguousOffset::Gap { .. }, _) => return Some(Err("validation.datetime_gap")),
+        (AmbiguousOffset::Fold { .. }, None) => return Some(Err("validation.datetime_ambiguous")),
+        (AmbiguousOffset::Fold { .. }, Some(CivilFold::Earlier)) => ambiguous.earlier().ok()?,
+        (AmbiguousOffset::Fold { .. }, Some(CivilFold::Later)) => ambiguous.later().ok()?,
+        (AmbiguousOffset::Unambiguous { .. }, None) => ambiguous.unambiguous().ok()?,
+        (AmbiguousOffset::Unambiguous { .. }, Some(_)) => {
+            return Some(Err("validation.datetime_fold"));
+        }
+    };
+    Some(Ok(chrono_from_jiff(stamp)?))
+}
+
+fn chrono_from_jiff(stamp: jiff::Timestamp) -> Option<DateTime<Utc>> {
+    let nanos = stamp.as_nanosecond();
+    DateTime::from_timestamp(
+        i64::try_from(nanos.div_euclid(1_000_000_000)).ok()?,
+        nanos.rem_euclid(1_000_000_000) as u32,
+    )
+}
+
+fn chrono_civil_datetime(
+    naive: NaiveDateTime,
+    zone: chrono_tz::Tz,
+    fold: Option<CivilFold>,
+) -> Result<DateTime<Utc>, &'static str> {
+    match zone.from_local_datetime(&naive) {
+    LocalResult::None => Err("validation.datetime_gap"),
+    LocalResult::Single(local) => {
+        if fold.is_some() {
+            Err("validation.datetime_fold")
+        } else {
+            Ok(local.with_timezone(&Utc))
+        }
+    }
+    LocalResult::Ambiguous(early, late) => match fold {
+        None => Err("validation.datetime_ambiguous"),
+        Some(CivilFold::Earlier) => Ok(early.with_timezone(&Utc)),
+        Some(CivilFold::Later) => Ok(late.with_timezone(&Utc)),
+    },
+}
 }
 
 /// Admin and filter entry. UTC keeps the historical parsers.
@@ -241,11 +299,9 @@ mod tests {
         ProjectTimeZone::parse("Europe/Berlin").unwrap()
     }
 
-    // Migration oracle only: production civil-time behavior stays unchanged.
+    // Compare the Jiff-backed parser to the independent legacy Chrono resolver.
     #[test]
     fn jiff_civil_conversion_parity() {
-        use jiff::tz::{AmbiguousOffset, TimeZone};
-
         for (name, value) in [
             ("Europe/Berlin", "2026-03-29T02:30:00"),
             ("Europe/Berlin", "2026-10-25T02:30:00"),
@@ -254,32 +310,15 @@ mod tests {
             ("Asia/Kathmandu", "2026-01-15T12:00:00"),
             ("Australia/Lord_Howe", "2026-04-05T01:45:00"),
             ("Pacific/Apia", "2011-12-30T12:00:00"),
+            ("Europe/Berlin", "1969-12-31T23:59:59.123456789"),
         ] {
             let zone = ProjectTimeZone::parse(name).unwrap();
-            let tz = TimeZone::get(name).unwrap();
-            let civil: jiff::civil::DateTime = value.parse().unwrap();
+            let legacy_zone: chrono_tz::Tz = name.parse().unwrap();
+            let naive = parse_naive(value).unwrap();
             for fold in [None, Some(CivilFold::Earlier), Some(CivilFold::Later)] {
-                let ambiguous = tz.to_ambiguous_timestamp(civil);
-                let expected = match (ambiguous.offset(), fold) {
-                    (AmbiguousOffset::Gap { .. }, _) => Err("validation.datetime_gap"),
-                    (AmbiguousOffset::Fold { .. }, None) => Err("validation.datetime_ambiguous"),
-                    (AmbiguousOffset::Fold { .. }, Some(CivilFold::Earlier)) => {
-                        Ok(ambiguous.earlier().unwrap())
-                    }
-                    (AmbiguousOffset::Fold { .. }, Some(CivilFold::Later)) => {
-                        Ok(ambiguous.later().unwrap())
-                    }
-                    (AmbiguousOffset::Unambiguous { .. }, None) => {
-                        Ok(ambiguous.unambiguous().unwrap())
-                    }
-                    (AmbiguousOffset::Unambiguous { .. }, Some(_)) => {
-                        Err("validation.datetime_fold")
-                    }
-                };
-                let expected =
-                    expected.map(|stamp| (stamp.as_second(), stamp.subsec_nanosecond() as u32));
-                let actual = parse_civil_datetime(value, zone, fold)
-                    .map(|stamp| (stamp.timestamp(), stamp.timestamp_subsec_nanos()));
+                let expected = chrono_civil_datetime(naive, legacy_zone, fold);
+                let actual = jiff_civil_datetime(naive, legacy_zone, fold).unwrap();
+                assert_eq!(parse_civil_datetime(value, zone, fold), expected);
                 assert_eq!(actual, expected, "{name} {value} {fold:?}");
             }
         }
