@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add guarded Jiff runtime civil-time display and fold resolution, retaining the legacy output on differences and unsupported inputs.
+
 - Add independent reverse civil-time display and fold round-trip regression coverage for the Jiff migration.
 
 - Extend published 0.2.0 fullstack upgrade checks to a locally stored catalog attachment on SQLite and PostgreSQL, including retained ownership, metadata and bytes.

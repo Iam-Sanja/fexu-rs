@@ -243,26 +243,75 @@ pub fn format_civil_datetime(instant: DateTime<Utc>, zone: ProjectTimeZone) -> L
             fold: None,
         },
         ZoneKind::Iana(zone) => {
-            let local = instant.with_timezone(&zone);
-            let naive = local.naive_local();
-            let fold = match zone.from_local_datetime(&naive) {
-                LocalResult::Ambiguous(early, late) => {
-                    if instant == early.with_timezone(&Utc) {
-                        Some(CivilFold::Earlier)
-                    } else if instant == late.with_timezone(&Utc) {
-                        Some(CivilFold::Later)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
-            LocalDateTimeInput {
-                value: local_clock(naive),
-                fold,
+            let legacy = chrono_civil_display(instant, zone);
+            match jiff_civil_display(instant, zone) {
+                Some(candidate) if candidate == legacy => candidate,
+                _ => legacy,
             }
         }
     }
+}
+
+fn chrono_civil_display(instant: DateTime<Utc>, zone: chrono_tz::Tz) -> LocalDateTimeInput {
+    let local = instant.with_timezone(&zone);
+    let naive = local.naive_local();
+    let fold = match zone.from_local_datetime(&naive) {
+        LocalResult::Ambiguous(early, late) => {
+            if instant == early.with_timezone(&Utc) {
+                Some(CivilFold::Earlier)
+            } else if instant == late.with_timezone(&Utc) {
+                Some(CivilFold::Later)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    LocalDateTimeInput {
+        value: local_clock(naive),
+        fold,
+    }
+}
+
+// Use Jiff for the candidate local clock and fold, retaining the existing
+// canonical text representation and legacy result on divergence.
+fn jiff_civil_display(instant: DateTime<Utc>, zone: chrono_tz::Tz) -> Option<LocalDateTimeInput> {
+    use jiff::tz::{AmbiguousOffset, TimeZone};
+
+    if instant.timestamp_subsec_nanos() >= 1_000_000_000 {
+        return None;
+    }
+    let nanos = i128::from(instant.timestamp()) * 1_000_000_000
+        + i128::from(instant.timestamp_subsec_nanos());
+    let stamp = jiff::Timestamp::from_nanosecond(nanos).ok()?;
+    let zoned = stamp.in_tz(zone.name()).ok()?;
+    let civil = zoned.datetime();
+    let tz = TimeZone::get(zone.name()).ok()?;
+    let ambiguous = tz.to_ambiguous_timestamp(civil);
+    let fold = match ambiguous.offset() {
+        AmbiguousOffset::Gap { .. } => return None,
+        AmbiguousOffset::Unambiguous { .. } if ambiguous.unambiguous().ok()? == stamp => None,
+        AmbiguousOffset::Fold { .. } if ambiguous.earlier().ok()? == stamp => {
+            Some(CivilFold::Earlier)
+        }
+        AmbiguousOffset::Fold { .. } if ambiguous.later().ok()? == stamp => Some(CivilFold::Later),
+        _ => return None,
+    };
+    let naive = chrono::NaiveDate::from_ymd_opt(
+        i32::from(civil.year()),
+        civil.month() as u32,
+        civil.day() as u32,
+    )?
+    .and_hms_nano_opt(
+        civil.hour() as u32,
+        civil.minute() as u32,
+        civil.second() as u32,
+        civil.subsec_nanosecond() as u32,
+    )?;
+    Some(LocalDateTimeInput {
+        value: local_clock(naive),
+        fold,
+    })
 }
 
 /// Display stored UTC text in a form. Unknown text is returned unchanged.
@@ -387,7 +436,12 @@ mod tests {
         ] {
             let zone = ProjectTimeZone::parse(name).unwrap();
             let instant = parse_datetime_utc(utc).unwrap();
+            let legacy_zone: chrono_tz::Tz = name.parse().unwrap();
+            let legacy = chrono_civil_display(instant, legacy_zone);
+            let actual = jiff_civil_display(instant, legacy_zone).unwrap();
+            assert_eq!(actual, legacy, "{name} {utc}");
             let display = format_civil_datetime(instant, zone);
+            assert_eq!(display, actual, "{name} {utc}");
             assert_eq!(display.value, expected, "{name} {utc}");
             assert_eq!(display.fold, fold, "{name} {utc}");
 
@@ -421,6 +475,18 @@ mod tests {
         assert_eq!(
             parse_civil_datetime("2016-12-31T23:59:60", zone, None),
             chrono_civil_datetime(naive, legacy_zone, None)
+        );
+    }
+
+    #[test]
+    fn jiff_display_unsupported_leap_second_preserves_legacy() {
+        let instant = DateTime::from_timestamp(1_483_228_799, 1_123_456_789).unwrap();
+        let zone = berlin();
+        let legacy_zone: chrono_tz::Tz = "Europe/Berlin".parse().unwrap();
+        assert!(jiff_civil_display(instant, legacy_zone).is_none());
+        assert_eq!(
+            format_civil_datetime(instant, zone),
+            chrono_civil_display(instant, legacy_zone)
         );
     }
 
