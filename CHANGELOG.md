@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add a clean-room API-template SQLite upgrade check from published 0.2.0, verifying read-only planning and preservation of data and migration files.
+
 - Prototype opt-in record-title translation storage and fallback in the Board example for the v0.4.0 roadmap; no runtime or admin behavior changes for existing apps.
 
 - Honor weighted browser language preferences on built-in HTML project pages, CRUD forms and application errors while retaining their existing fallbacks.

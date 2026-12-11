@@ -303,6 +303,11 @@ jobs:
         env:
           FEXU_UPGRADE_BASELINE: "0.2.0"
         run: bash scripts/test-published-v012-fullstack-upgrade.sh
+      - name: Upgrade published API SQLite
+        if: matrix.backend == 'sqlite'
+        env:
+          FEXU_UPGRADE_BASELINE: "0.2.0"
+        run: bash scripts/test-published-v012-upgrade.sh
       - name: Upgrade published fullstack PostgreSQL
         if: matrix.backend == 'postgres'
         env:
