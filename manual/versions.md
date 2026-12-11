@@ -30,3 +30,5 @@ The development dependency audit at #354 passed with four informational unmainta
 Development source uses Jiff 1.1.1 for a guarded civil-time comparison at runtime. Chrono remains authoritative on differences and unsupported inputs. This does not change public date/time types or published installation instructions.
 
 Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), notify 9.0.0 (CLI watch tooling), and setup-node 7.2.0 (CI only, Node 22 unchanged). These updates do not change published v0.2.0 or public configuration. PR #357 passed all 14 retrieved CI jobs and was merged.
+
+The reverse civil-time migration evaluation checks nine fixed UTC-to-local examples against both Jiff and the existing display path, including both sides of Berlin and Lord Howe overlaps, a spring transition, the Apia date skip, a quarter-hour offset and pre-epoch nanoseconds. It also checks local-to-UTC round trips with explicit folds. Production display remains unchanged; CI must validate this matrix before switching the formatter.
