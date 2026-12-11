@@ -35,5 +35,6 @@ The dependency modernization for 0.3.0 is merged into development source, not pu
 - [Project configuration reference](reference/settings.md)
 - [Documentation versions](versions.md)
 - [Upgrade from 0.1.2 to 0.2.0](how-to/upgrade-0.1.2-to-0.2.md)
+- [Prepare to upgrade from 0.2.0 to 0.3.0](how-to/upgrade-0.2-to-0.3.md)
 
 This site intentionally excludes internal audits, issue timelines and engineering worklogs. Source history and contributor notes remain in the repository, separate from this user manual.

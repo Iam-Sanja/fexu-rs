@@ -67,7 +67,7 @@ A new project contains `src/project/management.rs` and `src/bin/fexu-manage.rs`.
 
 For an existing project, first commit/back up code and back up its database. Generate a layout-2 reference project in a separate, unused directory. Port startup, settings and root URLs manually; add `src/apps.rs` and explicitly install each migrated app. Set `project.layout_version = 2` only after adapting the source and declarations. Preserve existing model table names, API paths, project migration files, checksums and history IDs. Applied unqualified migrations stay in the project history; do not copy them into an app package or baseline/reset the database. Use `migrate status` and `check` before applying any new, reviewed migration. Compare behavior against the old project before deployment.
 
-The internal template version is `0.25`; the Cargo version is `0.1.2`. `upgrade` does not convert layouts or replace project files. App/model generation intentionally changes registration files, so later manifest diagnostics can report their original hashes as modified; those warnings do not authorize replacement.
+The internal template version is `0.25`, independent of the [Cargo and registry versions](../manual/versions.md). `upgrade` does not convert layouts or replace project files. App/model generation intentionally changes registration files, so later manifest diagnostics can report their original hashes as modified; those warnings do not authorize replacement.
 
 ## Validation
 

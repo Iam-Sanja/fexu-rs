@@ -2,7 +2,7 @@
 
 [Overview](index.md) · Manifest: [project-manifest.md](project-manifest.md) · Diagnostics: [migration-diagnostics.md](migration-diagnostics.md)
 
-**Implemented:** `crates/fexu-migrations/src/upgrade.rs` and `fexu upgrade`. The Cargo version is `0.1.2`. v0.21.1 does not change the writing rules: `--yes` continues to create only a missing legacy manifest.
+`fexu upgrade` inspects project metadata. `--yes` can create only a missing legacy manifest. For source changes and the database rehearsal for the next release, see [Preparing to upgrade from 0.2.0 to 0.3.0](../manual/how-to/upgrade-0.2-to-0.3.md).
 
 ## What the command does
 
@@ -17,7 +17,7 @@ The following operations are outside the command’s scope:
 - Executing git commands
 - Change an existing dependency path
 
-`admin-ui` remains a valid compatibility feature. The code `project.dependency.admin_ui` is information, not a request for removal. The internal template version is not derived from the Cargo version `0.1.2`.
+`admin-ui` remains a valid compatibility feature. The code `project.dependency.admin_ui` is information, not a request for removal. The internal template version is independent of the Cargo version.
 
 ## Usage
 

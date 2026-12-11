@@ -26,7 +26,7 @@ Internal milestone numbers are planning labels. They do not by themselves author
 
 ## Releases
 
-There is no stable release channel yet. A future release is prepared on a short-lived `release/<version>` branch and merged to `main`. Dependency updates opened by Dependabot are reviewed. They are not merged automatically.
+Fexu publishes coordinated pre-1.0 releases and remains experimental. Prepare release changes on a short-lived `release/<version>` branch and merge them to `main` through review. Publication requires separate maintainer approval; see the [crates.io release policy](docs/crates-io-release.md). Dependabot updates are reviewed and are not merged automatically.
 
 ## Security
 
