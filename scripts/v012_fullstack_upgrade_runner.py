@@ -21,6 +21,12 @@ def main() -> int:
 
     p = sub.add_parser("patch-book")
     p.add_argument("book_model")
+    p.add_argument("--with-attachment", action="store_true")
+
+    p = sub.add_parser("catalog-attachment")
+    p.add_argument("db")
+    p.add_argument("book_id")
+    p.add_argument("--set")
 
     p = sub.add_parser("seed")
     p.add_argument("db")
@@ -115,7 +121,10 @@ def main() -> int:
         sock.close()
         return 0
     if args.cmd == "patch-book":
-        lib.add_book_author_relation(Path(args.book_model))
+        lib.add_book_author_relation(Path(args.book_model), with_attachment=args.with_attachment)
+        return 0
+    if args.cmd == "catalog-attachment":
+        print(lib.catalog_attachment(args.db, args.book_id, args.set))
         return 0
     if args.cmd == "seed":
         lib.seed_catalog_rows(Path(args.db), args.author_id, args.book_id)

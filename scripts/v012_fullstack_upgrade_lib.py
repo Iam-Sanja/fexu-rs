@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 
 def patch_database_url_resolver(project_mod: Path) -> None:
@@ -53,19 +54,47 @@ def rewrite_fullstack_dependency(manifest: Path, fexu_crate: Path, baseline: str
     )
 
 
-def add_book_author_relation(book_model: Path) -> None:
+def add_book_author_relation(book_model: Path, *, with_attachment: bool = False) -> None:
     text = book_model.read_text(encoding="utf-8")
     if "author_id" in text:
         return
     needle = "    pub name: String,\n}"
+    attachment = "    pub attachment_id: Option<Uuid>,\n" if with_attachment else ""
     insert = (
         "    pub name: String,\n\n"
         '    #[field(foreign_key = "authors.id", on_delete = "restrict")]\n'
-        "    pub author_id: Uuid,\n}"
+        "    pub author_id: Uuid,\n"
+        f"{attachment}"
+        "}"
     )
     if needle not in text:
         raise SystemExit(f"unexpected book model layout: {book_model}")
     book_model.write_text(text.replace(needle, insert), encoding="utf-8")
+
+
+def catalog_attachment(db: str, book: str, attachment: str | None) -> str:
+    # Fixture-only writes. Canonicalize UUIDs before using them in the psql command.
+    book = str(UUID(book))
+    attachment = str(UUID(attachment)) if attachment is not None else None
+    if is_postgres_database_url(db):
+        sql = (
+            f"WITH updated AS (UPDATE books SET attachment_id = '{attachment}' "
+            f"WHERE id = '{book}' RETURNING attachment_id) SELECT attachment_id FROM updated"
+            if attachment is not None
+            else f"SELECT attachment_id FROM books WHERE id = '{book}'"
+        )
+        return str(UUID(psql_scalar(db, sql)))
+    with sqlite3.connect(Path(db).resolve().as_uri() + "?mode=rw", uri=True) as conn:
+        if attachment is not None:
+            row = conn.execute(
+                "UPDATE books SET attachment_id = ? WHERE id = ? RETURNING attachment_id",
+                (attachment, book),
+            ).fetchone()
+        else:
+            row = conn.execute("SELECT attachment_id FROM books WHERE id = ?", (book,)).fetchone()
+        if not row or not row[0]:
+            raise SystemExit("fixture book has no attachment")
+        return str(UUID(row[0]))
 
 
 def ensure_csrf_key(project: Path) -> str:
