@@ -26,6 +26,7 @@ use uuid::Uuid;
 use crate::apps::TemplateCatalog;
 use crate::crud::{page_links, page_window, PageQuery};
 use crate::flash::{push_flash, take_flashes, FlashLevel};
+use crate::pages::application_view_locale;
 use crate::urls::{UrlError, UrlSet};
 use crate::views::{fail, from_auth, redirect_to, require_mutation, require_user, ViewError};
 
@@ -983,7 +984,7 @@ async fn render_form_page<M: FexuModel>(
         Ok(token) => token,
         Err(error) => return error_page(headers, error),
     };
-    let locale = locale_of(headers);
+    let locale = application_view_locale(headers);
     let widgets = widgets(&fields);
     let form_html = render_fields(&action, Some(&csrf), values, errors, &widgets, locale);
     let mut context = Context::new();
@@ -1104,7 +1105,7 @@ async fn finish_page(
     };
     context.insert("flashes", &flashes);
     // Keep app template language consistent with the bound form locale.
-    context.insert("locale", locale_of(headers));
+    context.insert("locale", application_view_locale(headers));
     let list_url = match named(routes, resource.list_name, &[]) {
         Ok(path) => path,
         Err(error) => return error_page(headers, error),
@@ -1581,15 +1582,6 @@ fn checked(resource: &HtmlResource) -> Result<(), UrlError> {
         }
     }
     Ok(())
-}
-
-fn locale_of(headers: &HeaderMap) -> &'static str {
-    headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| value.to_ascii_lowercase().starts_with("en"))
-        .map(|_| "en")
-        .unwrap_or("de")
 }
 
 fn error_page(headers: &HeaderMap, error: ViewError) -> Response {

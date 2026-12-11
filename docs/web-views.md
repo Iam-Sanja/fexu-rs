@@ -32,7 +32,7 @@ registry.routes(fexu::views::crud_urls_with::<Note, NotePolicy, NoteStamp>(resou
 
 The example is `examples/board`. `lib.rs` holds the `Note` model, an `ObjectPolicy`, a `RecordStamp`, the `HtmlResource` and the `crud_urls_with` registration. Queries go through `ModelRepository` and `query_admin_page`. `forms.rs` and `project.rs` sit beside those routes. They are not part of `crud_urls`.
 
-HTML CRUD pages set `locale` with `locale_of` in `crates/fexu-api/src/generic.rs`. `Accept-Language` that starts with `en` selects English. Every other value, including a missing header, selects German. That rule does not read `?lang=`, `q` weights or `project.default_locale`. `negotiate_locale` in `pages.rs` is a different function. `locale_from` in `views.rs` uses the same `en` prefix for HTML error pages.
+In development source toward v0.3.0, HTML CRUD pages and errors from `fexu::views` choose the highest-weighted English or German browser preference, ignoring `q=0`. The built-in views still default to German when the header has no supported positive-weight preference. Forms and their validation messages use the same locale as their template. These views do not use `?lang=` or project locale settings; see [localization](localization.md) for the separate project-page and admin fallback rules.
 
 ### Measured application code
 

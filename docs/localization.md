@@ -12,16 +12,18 @@ The saved `fexu_locale` cookie takes precedence. Without it, the admin selects t
 
 Widget configuration diagnostics from `AdminRegistry::widget` and `AdminRegistry::seal` are developer-facing and use English independently of the selected admin locale. See [custom admin widgets](admin-custom-widgets.md) for the diagnostic codes.
 
-## Language of the homepage
+## Language of the project pages and application views
 
 `negotiate_locale` in `crates/fexu-api/src/pages.rs` checks in this order:
 
 1. `?lang=` only if the value is `de` or `en`, optionally with region such as `de-DE`.
-2. The first supported entry of `Accept-Language`, weighted with `q`.
+2. The supported browser language with the highest positive `q` weight across all `Accept-Language` fields. Regional variants match their base language; ties preserve header order. Unsupported tags and zero, malformed or out-of-range weights are ignored.
 3. `project.default_locale`.
 4. `project.fallback_locale`, otherwise `en`.
 
 The selected language is added to the Tera context as `locale`; it never becomes a file path. Tera escapes rendered text. Generated projects link to `/?lang=de` and `/?lang=en`.
+
+In unreleased development source toward v0.3.0, built-in HTML CRUD views (including forms and their validation messages) and HTML errors from `fexu::views` use the same browser ranking, but keep their German fallback if no preference matches. They do not consume `?lang=` or the project locale settings. This does not change the admin cookie, JSON responses or application-owned text.
 
 ## CLI
 

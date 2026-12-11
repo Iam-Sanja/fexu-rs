@@ -1,6 +1,7 @@
 //! Serverseitige HTML-Seiten mit Tera. Die Syntax folgt dem Jinja-Modell.
 
 use axum::extract::Request;
+use axum::http::{header, HeaderMap};
 use axum::response::{Html, IntoResponse, Response};
 use axum::{routing::get, Router};
 use fexu_migrations::ProjectConfig;
@@ -121,15 +122,32 @@ pub fn negotiate_locale(
     accept_language: Option<&str>,
     settings: &ProjectConfig,
 ) -> String {
-    if let Some(locale) = explicit.and_then(supported_locale) {
-        return locale;
-    }
-    if let Some(locale) = accept_language.and_then(accept_locale) {
-        return locale;
-    }
-    supported_locale(&settings.default_locale)
+    resolve_locale(explicit, accept_language, settings).to_owned()
+}
+
+fn resolve_locale<'a>(
+    explicit: Option<&str>,
+    accept_language: impl IntoIterator<Item = &'a str>,
+    settings: &ProjectConfig,
+) -> &'static str {
+    explicit
+        .and_then(supported_locale)
+        .or_else(|| accept_locale(accept_language))
+        .or_else(|| supported_locale(&settings.default_locale))
         .or_else(|| supported_locale(&settings.fallback_locale))
-        .unwrap_or_else(|| "en".to_owned())
+        .unwrap_or("en")
+}
+
+/// Built-in application views retain their historical German fallback.
+pub(crate) fn application_view_locale(headers: &HeaderMap) -> &'static str {
+    accept_locale(language_headers(headers)).unwrap_or("de")
+}
+
+fn language_headers(headers: &HeaderMap) -> impl Iterator<Item = &str> {
+    headers
+        .get_all(header::ACCEPT_LANGUAGE)
+        .into_iter()
+        .filter_map(|value| value.to_str().ok())
 }
 
 /// Mounts the home and error pages when templates are enabled.
@@ -378,11 +396,8 @@ fn escape(value: &str) -> String {
 
 fn context_for_request(settings: &ProjectConfig, request: &Request) -> Context {
     let explicit = request.uri().query().and_then(query_lang);
-    let accept = request
-        .headers()
-        .get(axum::http::header::ACCEPT_LANGUAGE)
-        .and_then(|value| value.to_str().ok());
-    home_context_for(settings, &negotiate_locale(explicit, accept, settings))
+    let locale = resolve_locale(explicit, language_headers(request.headers()), settings);
+    home_context_for(settings, locale)
 }
 
 fn query_lang(query: &str) -> Option<&str> {
@@ -392,38 +407,37 @@ fn query_lang(query: &str) -> Option<&str> {
     })
 }
 
-fn supported_locale(value: &str) -> Option<String> {
-    let token = value.trim().to_ascii_lowercase();
-    let primary = token.split(['-', '_']).next().unwrap_or("");
-    match primary {
-        "de" => Some("de".to_owned()),
-        "en" => Some("en".to_owned()),
-        _ => None,
+fn supported_locale(value: &str) -> Option<&'static str> {
+    let primary = value.trim().split(['-', '_']).next().unwrap_or("");
+    if primary.eq_ignore_ascii_case("de") {
+        Some("de")
+    } else if primary.eq_ignore_ascii_case("en") {
+        Some("en")
+    } else {
+        None
     }
 }
 
-fn accept_locale(header: &str) -> Option<String> {
-    let mut ranked = Vec::new();
-    for part in header.split(',') {
-        let mut pieces = part.split(';');
-        let tag = pieces.next()?.trim();
-        let mut quality = 1.0_f32;
-        for parameter in pieces {
-            if let Some(value) = parameter.trim().strip_prefix("q=") {
-                quality = value.parse().unwrap_or(0.0);
-            }
-        }
-        if let Some(locale) = supported_locale(tag) {
-            ranked.push((locale, quality));
+fn accept_locale<'a>(headers: impl IntoIterator<Item = &'a str>) -> Option<&'static str> {
+    let mut best = None;
+    let mut best_quality = 0.0;
+    for range in headers.into_iter().flat_map(|value| value.split(',')) {
+        let mut parts = range.split(';');
+        let Some(locale) = parts.next().and_then(supported_locale) else {
+            continue;
+        };
+        let quality = parts
+            .map(|parameter| parameter.split_once('=').unwrap_or((parameter, "")))
+            .find(|(key, _)| key.trim().eq_ignore_ascii_case("q"))
+            .map_or(1.0, |(_, value)| value.trim().parse::<f64>().unwrap_or(0.0));
+
+        // Strict comparison keeps the first supported language on ties.
+        if quality > best_quality && quality <= 1.0 {
+            best = Some(locale);
+            best_quality = quality;
         }
     }
-    ranked.sort_by(|left, right| {
-        right
-            .1
-            .partial_cmp(&left.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    ranked.into_iter().next().map(|(locale, _)| locale)
+    best
 }
 
 pub fn message(locale: &str, key: &str) -> &'static str {
@@ -535,6 +549,53 @@ mod tests {
             );
             assert_eq!(negotiate_locale(Some("fr"), None, &settings), "de");
         }
+    }
+
+    #[test]
+    fn project_pages_rank_browser_languages_and_preserve_explicit_locale() {
+        let directory =
+            std::env::temp_dir().join(format!("fexu-page-locale-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory).unwrap();
+        fs::write(
+            directory.join("fexu.toml"),
+            "migrations_dir = \"migrations\"\n[project]\ndefault_locale = \"de\"\nfallback_locale = \"en\"\n",
+        )
+        .unwrap();
+        let settings = discover_project(&directory);
+        fs::remove_dir_all(&directory).unwrap();
+        let settings = settings.expect("test project settings");
+        for (header, expected) in [
+            ("de;q=0,en;q=0.2", "en"),
+            ("en;q=0,de-DE;q=0.5", "de"),
+            ("en;q=0", "de"),
+            ("en-GB;q=0.3,de;q=0.2", "en"),
+            ("fr,en;q=0.5,de;q=0.5", "en"),
+            ("fr,de;q=0.5,en;q=0.5", "de"),
+            ("en;q=NaN,de;q=0.2", "de"),
+            ("en;q=1.1,de;q=0.2", "de"),
+            ("en;q=invalid,de;q=0.2", "de"),
+            ("en;q,de;q=0.2", "de"),
+        ] {
+            assert_eq!(
+                negotiate_locale(None, Some(header), &settings),
+                expected,
+                "{header}"
+            );
+        }
+        let request = axum::http::Request::builder()
+            .uri("/")
+            .header("accept-language", "de;q=0.2")
+            .header("accept-language", "en-GB;q=0.8")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(
+            super::context_for_request(&settings, &request).get("locale"),
+            Some(&serde_json::json!("en"))
+        );
+        assert_eq!(
+            negotiate_locale(Some("de"), Some("de;q=0,en"), &settings),
+            "de"
+        );
     }
 
     #[test]
