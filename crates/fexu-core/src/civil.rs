@@ -498,9 +498,7 @@ mod tests {
                 let candidate = jiff_civil_display(instant, zone);
                 if candidate.as_ref() != Some(&legacy) {
                     differences.push((name, utc));
-                    eprintln!(
-                        "display-values: {name} {utc} legacy={legacy:?} jiff={candidate:?}"
-                    );
+                    eprintln!("display-values: {name} {utc} legacy={legacy:?} jiff={candidate:?}");
                     if let Some(ref display) = candidate {
                         let local = parse_naive(&display.value).unwrap();
                         let resolved = jiff_civil_datetime(local, zone, display.fold);
