@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Record actual timezone migration differences and verify Jiff self-round-trips before adopting changed timezone rules.
+
 - Bound PostgreSQL 17/18 fixture image download retries without retrying database tests; record Jiff compatibility inventory evidence.
 
 - Expose the locked Jiff compatibility inventory in Linux CI and report independent parsing and display differences before timezone dependency removal.

@@ -49,3 +49,7 @@ After reviewing the plan and confirming that backup restoration works, run `fexu
 - [PR #262](https://github.com/Iam-Sanja/fexu-rs/pull/262) established the published 0.2.0 **fullstack** CI fixture on both backends. It exercises data, pre-existing admin/auth and session continuity, and is still run alongside the API upgrade.
 - The fullstack fixture includes a local text attachment written by 0.2.0 and referenced by a catalog row on each database. The source candidate checks the same attachment after migration, including bytes, metadata and storage owner checks. The fixture does not test the HTTP upload route, image decoding, S3 or adoption into the reserved-media ledger.
 - These checks do **not** establish general cross-version media compatibility, every API application’s HTTP behavior, or safe operation in a third-party production setup. Acceptance must be rerun on the final release candidate. See the [release acceptance plan](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/release-candidate-0.3.md).
+
+## Project timezone compatibility
+
+The development candidate retains the existing civil-time behavior on differences between Chrono-TZ and Jiff. Stored UTC instants are not rewritten. Future timezone rule changes may affect local display and interpretation of newly entered civil times; review scheduled local events before adopting such changes. This rehearsal does not require changing FEXU_TIMEZONE or migrating stored timestamps.

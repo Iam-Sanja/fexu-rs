@@ -498,6 +498,14 @@ mod tests {
                 let candidate = jiff_civil_display(instant, zone);
                 if candidate.as_ref() != Some(&legacy) {
                     differences.push((name, utc));
+                    eprintln!(
+                        "display-values: {name} {utc} legacy={legacy:?} jiff={candidate:?}"
+                    );
+                    if let Some(ref display) = candidate {
+                        let local = parse_naive(&display.value).unwrap();
+                        let resolved = jiff_civil_datetime(local, zone, display.fold);
+                        assert_eq!(resolved, Some(Ok(instant)), "{name} {utc}");
+                    }
                 }
                 assert_eq!(format_civil_datetime(instant, configured), legacy);
                 let naive = parse_naive(&legacy.value).unwrap();
@@ -506,6 +514,10 @@ mod tests {
                     let candidate = jiff_civil_datetime(naive, zone, fold);
                     if candidate.as_ref() != Some(&expected) {
                         parsing_differences.push((name, utc, fold));
+                        eprintln!(
+                            "parsing-values: {name} {utc} local={} {fold:?} legacy={expected:?} jiff={candidate:?}",
+                            legacy.value
+                        );
                     }
                     parsing_compared += 1;
                     assert_eq!(
