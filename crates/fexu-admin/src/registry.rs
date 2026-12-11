@@ -430,7 +430,7 @@ impl AdminRegistry {
         }) {
             return Err(ExtensionError::new(
                 "extension.duplicate",
-                "Das Feld hat schon ein Widget.",
+                "The field already has a widget.",
             ));
         }
         self.sealed = false;
@@ -500,7 +500,7 @@ impl AdminRegistry {
             let Some(model) = model else {
                 return Err(ExtensionError::new(
                     "extension.widget",
-                    "Das Widget gehört zu keinem registrierten Modell.",
+                    "The widget refers to a model that is not registered.",
                 ));
             };
             widgets::check_widget(widget, Some(model.meta()), Some(model.columns()))?;
