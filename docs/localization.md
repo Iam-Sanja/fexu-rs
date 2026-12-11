@@ -27,7 +27,7 @@ In unreleased development source toward v0.3.0, built-in HTML CRUD views (includ
 
 ## Experimental record-content pilot
 
-The Board example implements the storage leg of the [Northline design draft](https://github.com/Iam-Sanja/fexu-rs/pull/362) for [#193](https://github.com/Iam-Sanja/fexu-rs/issues/193). It explicitly declares English source content, with canonical German and French translation targets independent of UI catalogs. The additive companion table enforces one title per project and locale and cascades parent deletion. Its installation is explicit and transactional; it is not run by the normal Board bootstrap.
+The Board example implements the storage leg of the [Northline pilot design](record-content-translations.md) for [#193](https://github.com/Iam-Sanja/fexu-rs/issues/193). It explicitly declares English source content, with canonical German and French translation targets independent of UI catalogs. The additive companion table enforces one title per project and locale and cascades parent deletion. Its installation is explicit and transactional; it is not run by the normal Board bootstrap.
 
 `board::resolve_project_title` takes the caller's authorized project scope; it returns no result for an absent or excluded project. It returns the actual locale of the chosen text, using English for source or fallback. Only exact `de` and `fr` request codes select a translation in this pilot. It does not negotiate browser languages or alter normal model reads. Do not mount this helper as a public route without the app's normal authorization. The sample does not expose a translation write endpoint, audit flow or editing UI.
 

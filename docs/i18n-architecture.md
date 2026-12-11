@@ -4,6 +4,7 @@
 > Step 1 is partial: the admin and the CLI ship embedded `en` and `de` catalogs. The packaging, pluralization and translator-import rules below are not implemented.
 > Step 2 is partial: developer diagnostics and the CLI default are English-first. German remains for locale `de` and for `FEXU_LOCALE=de`. German comments and the internal migration states `angewendet` and `ausstehend` remain.
 > Steps 3–6 are open. `#[field(translatable)]`, Settings → Translations and record-translation storage are not a public API.
+> The [Northline record-title pilot](record-content-translations.md) proposes a narrow v0.4.0 implementation path under #193. Its content-locale choices are separate from the bundled UI catalog.
 
 ## Goals
 
