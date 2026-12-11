@@ -25,6 +25,12 @@ The selected language is added to the Tera context as `locale`; it never becomes
 
 In unreleased development source toward v0.3.0, built-in HTML CRUD views (including forms and their validation messages) and HTML errors from `fexu::views` use the same browser ranking, but keep their German fallback if no preference matches. They do not consume `?lang=` or the project locale settings. This does not change the admin cookie, JSON responses or application-owned text.
 
+## Experimental record-content pilot
+
+The Board example implements the storage leg of the [Northline pilot design](record-content-translations.md) for [#193](https://github.com/Iam-Sanja/fexu-rs/issues/193). It explicitly declares English source content, with canonical German and French translation targets independent of UI catalogs. The additive companion table enforces one title per project and locale and cascades parent deletion. Its installation is explicit and transactional; it is not run by the normal Board bootstrap.
+
+`board::resolve_project_title` takes the caller's authorized project scope; it returns no result for an absent or excluded project. It returns the actual locale of the chosen text, using English for source or fallback. Only exact `de` and `fr` request codes select a translation in this pilot. It does not negotiate browser languages or alter normal model reads. Do not mount this helper as a public route without the app's normal authorization. The sample does not expose a translation write endpoint, audit flow or editing UI.
+
 ## CLI
 
 `FEXU_LOCALE=en` or `de` selects the CLI catalog. When `FEXU_LOCALE` is unset, `crates/fexu-cli/src/text.rs` uses English and does not inherit the application UI locale. Project-generation, model-generation and development-server start/stop messages come from that catalog. The generated `fexu dev` program emits the English startup line `Fexu listening at http://...`. `fexu migrate make` prints `No schema changes. No migration was written.` when the schema is unchanged. `fexu migrate status` prints English headings such as `Auth migrations` unless the locale is `de`, in which case the heading is `Auth-Migrationen`. The stored states stay `angewendet` and `ausstehend`. A locale other than `de` displays those states as `applied` and `pending`. The sentences `Angewendet` and `Keine Schemaänderung` are not in the source tree.

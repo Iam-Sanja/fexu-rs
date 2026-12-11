@@ -23,12 +23,18 @@ use fexu::views::{
 
 mod forms;
 mod project;
+mod title_translations;
 pub use forms::{
     note_cover_field, note_cover_html, note_form_template, tone_widget, NoteFilterForm,
     NotePublishForm, NoteReviseForm, NoteSearchForm, NoteStampForm, ProjectForm, TaskLineForm,
 };
 pub use project::{
     create_tables, save_project_with_tasks, Member, MemberCreate, Project, Task, TaskCreate,
+};
+
+pub use title_translations::{
+    apply_project_title_translations, resolve_project_title, ResolvedProjectTitle,
+    PROJECT_TITLE_SOURCE_LOCALE,
 };
 
 const ORIGIN: &str = "http://127.0.0.1:3000";

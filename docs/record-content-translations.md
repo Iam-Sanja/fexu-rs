@@ -1,6 +1,6 @@
 # Record content translations: Northline pilot
 
-> **Proposed for v0.4.0, not implemented.** [Record translations #193](https://github.com/Iam-Sanja/fexu-rs/issues/193) · [Framework localization RFC](i18n-architecture.md) · [Roadmap](roadmap.md)
+> **Proposed for v0.4.0.** The opt-in Board example implements the storage and fallback pilot. The native admin editor and Northline integration are not implemented. [Record translations #193](https://github.com/Iam-Sanja/fexu-rs/issues/193) · [Framework localization RFC](i18n-architecture.md) · [Roadmap](roadmap.md)
 
 ## First user story
 

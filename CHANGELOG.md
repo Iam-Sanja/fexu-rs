@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Prototype opt-in record-title translation storage and fallback in the Board example for the v0.4.0 roadmap; no runtime or admin behavior changes for existing apps.
+
 - Honor weighted browser language preferences on built-in HTML project pages, CRUD forms and application errors while retaining their existing fallbacks.
 
 - Report native admin widget configuration errors in English without changing error codes or form validation.
