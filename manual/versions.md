@@ -29,4 +29,6 @@ The development dependency audit at #354 passed with four informational unmainta
 
 The development branch is evaluating a maintained timezone library through test-only comparisons. This does not change application timezone configuration, public date/time types or published installation instructions.
 
-Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), notify 9.0.0 (CLI watch tooling), and setup-node 7.2.0 (CI only, Node 22 unchanged). These updates do not change published v0.2.0 or public configuration. Combined CI verification is pending.
+Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), notify 9.0.0 (CLI watch tooling), and setup-node 7.2.0 (CI only, Node 22 unchanged). These updates do not change published v0.2.0 or public configuration. PR #357 passed all 14 retrieved CI jobs and was merged.
+
+The next civil-time migration slice promotes Jiff 1.1.1 to a core runtime dependency and compares its result with the existing Chrono resolver before returning it. Chrono remains authoritative on differences, unsupported dates, leap seconds and zone lookup failures. The public Copy zone type, exact IANA names, input syntax and formatting remain unchanged. The parity matrix adds a pre-epoch fractional timestamp (24 cases total). This is a guarded transition, not removal of Chrono-TZ; independent CI is required.
