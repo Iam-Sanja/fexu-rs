@@ -23,6 +23,10 @@ In unreleased development source toward v0.3.0, the saved admin language prefere
 
 If the header offers no supported language, the admin falls back to the configured project default, then the configured fallback, then English. The language preference changes the admin interface, not the content stored in your records.
 
+## Widget configuration errors
+
+In unreleased development source toward v0.3.0, widget registration and startup configuration errors are in English regardless of the admin language. For example, a textarea must allow 1 to 4000 characters and show 2 to 24 rows. If handling these errors in code, check `extension.widget` for invalid configuration or `extension.duplicate` for a duplicate widget. This does not change form validation or translate stored content.
+
 ## Roles and permissions
 
 ```sh

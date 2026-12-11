@@ -10,6 +10,8 @@ The HTML admin formats numbers in `display_cell`: German uses periods for digit 
 
 The saved `fexu_locale` cookie takes precedence. Without it, the admin selects the highest weighted supported primary language in `Accept-Language` (`en` or `de`). Region tags match their base language, zero-quality entries are ignored, and equal quality preserves header order. Without a supported preference the admin uses the configured default and fallback, then English. This correction applies to development source toward v0.3.0; it does not add a new locale.
 
+Widget configuration diagnostics from `AdminRegistry::widget` and `AdminRegistry::seal` are developer-facing and use English independently of the selected admin locale. See [custom admin widgets](admin-custom-widgets.md) for the diagnostic codes.
+
 ## Language of the homepage
 
 `negotiate_locale` in `crates/fexu-api/src/pages.rs` checks in this order:

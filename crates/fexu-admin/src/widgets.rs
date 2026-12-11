@@ -79,7 +79,7 @@ impl AdminWidget {
         }
     }
 
-    /// Dateiname bleibt die Textspalte. Die Datei selbst liegt neben dem Datensatz.
+    /// The text column stores the filename; the file itself is stored separately.
     pub fn image(model_key: &'static str, field: &'static str) -> Self {
         Self {
             model_key,
@@ -112,7 +112,7 @@ pub(crate) fn check_widget(
         if max_length == 0 || max_length > 4000 || !(2..=24).contains(&rows) {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Ein Textbereich erlaubt 1 bis 4000 Zeichen und 2 bis 24 Zeilen.",
+                "A textarea must allow 1 to 4000 characters and show 2 to 24 rows.",
             ));
         }
     }
@@ -120,7 +120,7 @@ pub(crate) fn check_widget(
         if min.is_some_and(|min| max.is_some_and(|max| min > max)) {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Die Zahlgrenze ist umgekehrt.",
+                "A number widget's minimum cannot exceed its maximum.",
             ));
         }
     }
@@ -140,7 +140,7 @@ pub(crate) fn check_widget(
         let Some(column) = columns.iter().find(|column| column.name == widget.field) else {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Das Widget-Feld hat keine Spalte.",
+                "The widget field has no matching model column.",
             ));
         };
         if column.foreign_table.is_some() || column.primary_key {
@@ -156,7 +156,7 @@ pub(crate) fn check_widget(
         if text && column.kind != ColumnKind::Text {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Text-Widgets passen nur auf Textspalten.",
+                "Text, email and URL widgets require a text column.",
             ));
         }
         if matches!(widget.kind, WidgetKind::Textarea { .. })
@@ -164,19 +164,19 @@ pub(crate) fn check_widget(
         {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Ein Textbereich passt auf Text oder JSON.",
+                "A textarea widget requires a text or JSON column.",
             ));
         }
         if matches!(widget.kind, WidgetKind::Number { .. }) && column.kind != ColumnKind::BigInt {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Ein Zahlen-Widget passt nur auf eine Ganzzahlspalte.",
+                "A number widget requires an integer column.",
             ));
         }
         if matches!(widget.kind, WidgetKind::Image) && column.kind != ColumnKind::Text {
             return Err(ExtensionError::new(
                 "extension.widget",
-                "Ein Bild-Widget passt nur auf eine Textspalte.",
+                "An image widget requires a text column.",
             ));
         }
     }

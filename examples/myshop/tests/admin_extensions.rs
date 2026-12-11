@@ -46,6 +46,73 @@ struct Ticket {
     owner: String,
 }
 
+#[test]
+fn widget_registration_reports_english_configuration_errors() {
+    for (widget, detail) in [
+        (
+            AdminWidget::textarea_rows("extension_tickets", "note", 4001, 4),
+            "A textarea must allow 1 to 4000 characters and show 2 to 24 rows.",
+        ),
+        (
+            AdminWidget::number("extension_tickets", "amount", Some(2), Some(1)),
+            "A number widget's minimum cannot exceed its maximum.",
+        ),
+    ] {
+        let error = AdminRegistry::new()
+            .widget(widget)
+            .err()
+            .expect("invalid widget settings must fail registration");
+        assert_eq!(error, ExtensionError::new("extension.widget", detail));
+    }
+
+    let existing = AdminRegistry::new()
+        .widget(AdminWidget::text("extension_tickets", "title"))
+        .unwrap();
+    let error = existing
+        .widget(AdminWidget::textarea("extension_tickets", "title", 80))
+        .err()
+        .expect("each field can have only one widget");
+    assert_eq!(
+        error,
+        ExtensionError::new("extension.duplicate", "The field already has a widget.")
+    );
+}
+
+#[test]
+fn sealing_reports_english_widget_configuration_errors() {
+    for (widget, detail) in [
+        (
+            AdminWidget::text("unregistered", "title"),
+            "The widget refers to a model that is not registered.",
+        ),
+        (
+            AdminWidget::email("extension_tickets", "amount"),
+            "Text, email and URL widgets require a text column.",
+        ),
+        (
+            AdminWidget::textarea("extension_tickets", "amount", 80),
+            "A textarea widget requires a text or JSON column.",
+        ),
+        (
+            AdminWidget::number("extension_tickets", "title", None, None),
+            "A number widget requires an integer column.",
+        ),
+        (
+            AdminWidget::image("extension_tickets", "amount"),
+            "An image widget requires a text column.",
+        ),
+    ] {
+        let error = AdminRegistry::new()
+            .add_policy::<Ticket, TicketPolicy>()
+            .widget(widget)
+            .unwrap()
+            .seal()
+            .err()
+            .expect("widget must match a registered model and column");
+        assert_eq!(error, ExtensionError::new("extension.widget", detail));
+    }
+}
+
 struct TicketPolicy;
 
 impl ObjectPolicy<Ticket> for TicketPolicy {
