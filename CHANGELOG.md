@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Extend published 0.2.0 fullstack upgrade checks to a locally stored catalog attachment on SQLite and PostgreSQL, including retained ownership, metadata and bytes.
+
 - Extend clean-room API-template upgrade coverage from published 0.2.0 to PostgreSQL, checking read-only planning and retaining data and migration history.
 - Update the GitHub Security policy with the private reporting route and distinguish published 0.2.0 from unreleased development.
 

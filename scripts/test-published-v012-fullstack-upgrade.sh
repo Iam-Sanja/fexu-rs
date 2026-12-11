@@ -100,19 +100,32 @@ path = Path(sys.argv[1])
 path.write_text(path.read_text().replace("port = 3000", f"port = {sys.argv[2]}"))
 PY
 
+book_options=()
+if [[ "$baseline" == "0.2.0" ]]; then
+  book_options+=(--with-attachment)
+  mkdir -p examples
+  cp "$repo/scripts/fixtures/published_local_media.rs" examples/
+  media_root="$work/published-media"
+fi
+
 "$old_cli" new app catalog
 "$old_cli" generate model Author --app catalog
 python3 -c "import sqlite3; sqlite3.connect('db.sqlite3').close()"
 "$old_cli" migrate make initial_author --app catalog
 "$old_cli" migrate up
 "$old_cli" generate model Book --app catalog
-python3 "$runner" patch-book "$project_native/apps/catalog/models/book.rs"
+python3 "$runner" patch-book "$project_native/apps/catalog/models/book.rs" "${book_options[@]}"
 "$old_cli" migrate make initial_book --app catalog
 "$old_cli" migrate up
 
 author_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 book_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
 python3 "$runner" seed "db.sqlite3" "$author_id" "$book_id"
+
+if [[ "$baseline" == "0.2.0" ]]; then
+  attachment_id="$(cargo run --quiet --example published_local_media -- write "$media_root" "$author_id")"
+  [[ "$(python3 "$runner" catalog-attachment "db.sqlite3" "$book_id" --set "$attachment_id")" == "$attachment_id" ]]
+fi
 
 "$old_cli" admin create-user --email "$admin_email" --staff --superuser
 FEXU_PASSWORD="$staff_password" "$old_cli" admin create-user --email "$staff_email" --staff
@@ -173,6 +186,12 @@ after_db="$(python3 -c "import hashlib, pathlib; print(hashlib.sha256(pathlib.Pa
 "$new_cli" migrate up
 "$new_cli" check
 python3 "$runner" post-upgrade-db "db.sqlite3"
+
+if [[ "$baseline" == "0.2.0" ]]; then
+  stored_id="$(python3 "$runner" catalog-attachment "db.sqlite3" "$book_id")"
+  [[ "$stored_id" == "$attachment_id" ]]
+  cargo run --quiet --example published_local_media -- verify "$media_root" "$author_id" "$stored_id"
+fi
 
 cargo build --quiet
 cargo run --quiet >/tmp/v012-fullstack-after.log 2>&1 &
