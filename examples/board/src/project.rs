@@ -6,8 +6,8 @@
 use fexu::core::{DatabaseKind, FexuError, FexuModel, QueryScope, ScopeValue};
 use fexu::db::driver::{ConnectionTrait, DatabaseConnection, Statement, TransactionTrait};
 use fexu::db::{
-    conclude, kind_of, render_table_bundle, ForeignKeyClause, ModelRepository, PatchField,
-    PhysicalColumn,
+    conclude, kind_of, render_table_bundle, with_checks, ForeignKeyClause, ModelRepository,
+    PatchField, PhysicalColumn,
 };
 use fexu::forms::{InlineAction, InlineChange};
 use fexu::prelude::*;
@@ -59,7 +59,10 @@ pub async fn create_tables(db: &DatabaseConnection) -> Result<(), String> {
     Ok(())
 }
 
-async fn install<M: FexuModel>(db: &DatabaseConnection, kind: DatabaseKind) -> Result<(), String> {
+pub(crate) async fn install<M: FexuModel>(
+    db: &impl ConnectionTrait,
+    kind: DatabaseKind,
+) -> Result<(), String> {
     let columns = M::columns();
     let physical: Vec<PhysicalColumn<'_>> = columns.iter().map(PhysicalColumn::from).collect();
     let table = M::descriptor().table;
@@ -102,7 +105,29 @@ async fn install<M: FexuModel>(db: &DatabaseConnection, kind: DatabaseKind) -> R
         )
         .collect();
     let backend = db.get_database_backend();
-    for sql in render_table_bundle(kind, table, &physical, &unique_refs, &foreign_keys, &[]) {
+    let choice_checks: Vec<_> = columns
+        .iter()
+        .filter(|column| !column.choices.is_empty())
+        .map(|column| {
+            let values = column
+                .choices
+                .iter()
+                .map(|choice| format!("'{}'", choice.value.replace('\'', "''")))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("CHECK (\"{}\" IN ({values}))", column.name)
+        })
+        .collect();
+    for (index, sql) in
+        render_table_bundle(kind, table, &physical, &unique_refs, &foreign_keys, &[])
+            .into_iter()
+            .enumerate()
+    {
+        let sql = if index == 0 {
+            with_checks(sql, &choice_checks)
+        } else {
+            sql
+        };
         db.execute(Statement::from_string(backend, sql))
             .await
             .map_err(|error| error.to_string())?;

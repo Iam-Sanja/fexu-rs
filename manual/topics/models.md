@@ -47,4 +47,10 @@ pub stock: i64,
 
 Place the field **inside** the Book struct, then generate the migration. Fexu does not silently alter an existing database just because you changed a Rust struct. For authenticated models, permissions remain mandatory for protected operations.
 
+## Experimental record-translation pilot
+
+The Board example's opt-in project-title pilot keeps an existing English title and stores German and French variants in a separate table. Existing Board setup does not create that table; the pilot applies its additive schema after the project table exists. A caller supplies an explicit content language and an authorized project scope. If a translation is missing or the language is not enabled, the lookup returns the original title and its actual language.
+
+This example does not add a generic model attribute, a translation editor in the native admin, or automatic translation of records. Ordinary model reads and JSON are unchanged.
+
 See [database](database.md), [migrations](migrations.md), and the [complete tutorial](../tutorial/first-project.md).
