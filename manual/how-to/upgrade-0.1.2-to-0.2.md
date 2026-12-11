@@ -102,6 +102,13 @@ The original release gate required more than the minimal SQLite regression:
 
 The v0.2.0 release passed its recorded acceptance and publication workflow. These criteria remain relevant to independent upgrades; they are not a blanket guarantee for arbitrary projects. The upcoming v0.3.0 requires new acceptance from published 0.2.0.
 
-For the development-only API-template SQLite regression, build the CLI with `cargo build -p fexu-cli --bin fexu --locked` from the framework checkout, then run `FEXU_UPGRADE_BASELINE=0.2.0 bash scripts/test-published-v012-upgrade.sh` on Linux. It installs the exact published CLI into a temporary directory, applies the known resolver repair before compiling against published 0.2.0, and tests the source upgrade without touching your own project. This is not a 0.3.0 install command or a PostgreSQL/API runtime guarantee.
+The development-only API-template regression installs the exact 0.2.0 CLI in a temporary directory, applies the known resolver repair, compiles against the published library, and tests the upgrade to the local source without touching your own project. On Linux, build the development CLI in the framework checkout and run:
+
+```sh
+cargo build -p fexu-cli --bin fexu --locked
+FEXU_UPGRADE_BASELINE=0.2.0 bash scripts/test-published-v012-upgrade.sh
+```
+
+This defaults to SQLite. To run the same check on PostgreSQL, install `psql` and `pg_dump` and set `FEXU_API_UPGRADE_BACKEND=postgres`. Set `FEXU_POSTGRES_ADMIN` to an administrator URL for a **disposable PostgreSQL instance** at `127.0.0.1` with an explicit port and no URL parameters. The script creates and drops its own database. Do not point it at a forwarded or shared instance. These tests are not a 0.3.0 install command or a guarantee for every API application.
 
 See [documentation versions](../versions.md), [migrations](../topics/migrations.md), [authentication and admin](../topics/auth-and-admin.md), and the repository [release candidate gate](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/release-candidate-0.2.md).

@@ -314,6 +314,13 @@ jobs:
           FEXU_UPGRADE_BASELINE: "0.2.0"
           FEXU_POSTGRES_ADMIN: postgres://fexu:fexu_dev_only@127.0.0.1:5432/fexu
         run: bash scripts/test-published-v012-fullstack-postgres-upgrade.sh
+      - name: Upgrade published API PostgreSQL
+        if: matrix.backend == 'postgres'
+        env:
+          FEXU_UPGRADE_BASELINE: "0.2.0"
+          FEXU_API_UPGRADE_BACKEND: postgres
+          FEXU_POSTGRES_ADMIN: postgres://fexu:fexu_dev_only@127.0.0.1:5432/fexu
+        run: bash scripts/test-published-v012-upgrade.sh
 
   postgres:
     name: PostgreSQL
