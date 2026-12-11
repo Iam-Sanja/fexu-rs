@@ -124,6 +124,10 @@ jobs:
       - name: Run tests
         run: cargo test --workspace
 
+      - name: Report Jiff timezone migration compatibility
+        if: runner.os == 'Linux'
+        run: cargo test --locked -p fexu-core jiff_zone_compatibility_inventory -- --nocapture
+
       - name: Build the workspace
         run: cargo build --workspace
 

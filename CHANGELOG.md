@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Expose the locked Jiff compatibility inventory in Linux CI and report independent parsing and display differences before timezone dependency removal.
+
 - Inventory legacy timezone names and sampled historical/future conversion compatibility before removing the direct chrono-tz dependency.
 
 - Add guarded Jiff runtime civil-time display and fold resolution, retaining the legacy output on differences and unsupported inputs.
