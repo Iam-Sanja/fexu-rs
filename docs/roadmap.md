@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-11. Reviewed baseline: `3f70cc3`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-11. Reviewed baseline: `c315f0f`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -113,4 +113,6 @@ Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), n
 
 The next civil-time migration slice promotes Jiff 1.1.1 to a core runtime dependency and compares its result with the existing Chrono resolver before returning it. Chrono remains authoritative on differences, unsupported dates, leap seconds and zone lookup failures. The public Copy zone type, exact IANA names, input syntax and formatting remain unchanged. The parity matrix adds a pre-epoch fractional timestamp (24 cases total). This guarded transition passed all four workflows in #358; Chrono-TZ remains in the graph.
 
-The reverse civil-time migration evaluation checks nine fixed UTC-to-local examples against both Jiff and the existing display path, including both sides of Berlin and Lord Howe overlaps, a spring transition, the Apia date skip, a quarter-hour offset and pre-epoch nanoseconds. It also checks local-to-UTC round trips with explicit folds. Production display remains unchanged; CI must validate this matrix before switching the formatter.
+The reverse civil-time migration evaluation checks nine fixed UTC-to-local examples against both Jiff and the existing display path, including both sides of Berlin and Lord Howe overlaps, a spring transition, the Apia date skip, a quarter-hour offset and pre-epoch nanoseconds. It also checks local-to-UTC round trips with explicit folds. The matrix passed all 14 retrieved CI jobs in #368 before the guarded formatter change.
+
+PR #368 passed all 14 retrieved CI jobs and verified nine reverse conversion fixtures. The next slice adds guarded Jiff runtime display for configured IANA zones, checking canonical local text and fold against Chrono and retaining the legacy result on divergence or unsupported input. UTC and public types are unchanged. The reverse matrix now exercises the actual Jiff display helper independently; an additional leap-second display fallback regression is included. Full CI is pending; Chrono-TZ removal is not claimed.
