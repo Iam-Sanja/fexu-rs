@@ -10,7 +10,9 @@
 
 ## New published 0.2.0 upgrade acceptance (#92, #93)
 
-The first CI slice extends the existing fullstack fixture to the actual registry release 0.2.0 on both backends, with a documented one-line repair of the historical generator before baseline compilation. It also checks fresh API/fullstack registry scaffolding with the development CLI. Both new fullstack upgrade jobs passed on PR #262 (CI run 45380382399); the PR merged as `1703161`. Existing 0.1.2 regressions passed, including identity and privilege checks with the original session cookie. Media and broader API upgrade acceptance remain separate tasks.
+The first CI slice extends the existing fullstack fixture to the actual registry release 0.2.0 on both backends, with a documented one-line repair of the historical generator before baseline compilation. It also checks fresh API/fullstack registry scaffolding with the development CLI. Both new fullstack upgrade jobs passed on PR #262 (CI run 45380382399); the PR merged as `1703161`. Existing 0.1.2 regressions passed, including identity and privilege checks with the original session cookie.
+
+The SQLite matrix also runs an API-template upgrade from published 0.2.0. It compiles the repaired project against the registry before switching to candidate source, verifies that upgrade and migration planning are read-only, and checks that an existing row and its original migration survive a new migration. PostgreSQL API-template acceptance, HTTP application behavior for that template, and persisted media across versions remain separate tasks.
 
 - [ ] Install the exact published 0.2.0 CLI in a disposable clean-room directory; generate API and fullstack projects with registry dependencies. Do not substitute a source-only fixture for the published baseline.
 - [ ] Seed real rows, relationships, migration history, users, roles, password hashes, sessions and representative media on isolated SQLite and PostgreSQL databases.
