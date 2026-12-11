@@ -326,6 +326,92 @@ mod tests {
         }
     }
 
+    // Exercise the reverse direction independently before changing display semantics.
+    #[test]
+    fn jiff_civil_display_parity() {
+        for (name, utc, expected, fold) in [
+            (
+                "Europe/Berlin",
+                "2026-03-29T00:59:59Z",
+                "2026-03-29T01:59:59",
+                None,
+            ),
+            (
+                "Europe/Berlin",
+                "2026-03-29T01:00:00Z",
+                "2026-03-29T03:00",
+                None,
+            ),
+            (
+                "Europe/Berlin",
+                "2026-10-25T00:30:00Z",
+                "2026-10-25T02:30",
+                Some(CivilFold::Earlier),
+            ),
+            (
+                "Europe/Berlin",
+                "2026-10-25T01:30:00Z",
+                "2026-10-25T02:30",
+                Some(CivilFold::Later),
+            ),
+            (
+                "Asia/Kathmandu",
+                "2026-01-15T12:00:00Z",
+                "2026-01-15T17:45",
+                None,
+            ),
+            (
+                "Australia/Lord_Howe",
+                "2026-04-04T14:45:00Z",
+                "2026-04-05T01:45",
+                Some(CivilFold::Earlier),
+            ),
+            (
+                "Australia/Lord_Howe",
+                "2026-04-04T15:15:00Z",
+                "2026-04-05T01:45",
+                Some(CivilFold::Later),
+            ),
+            (
+                "Pacific/Apia",
+                "2011-12-30T10:00:00Z",
+                "2011-12-31T00:00",
+                None,
+            ),
+            (
+                "Europe/Berlin",
+                "1969-12-31T23:59:59.123456789Z",
+                "1970-01-01T00:59:59.123456789",
+                None,
+            ),
+        ] {
+            let zone = ProjectTimeZone::parse(name).unwrap();
+            let instant = parse_datetime_utc(utc).unwrap();
+            let display = format_civil_datetime(instant, zone);
+            assert_eq!(display.value, expected, "{name} {utc}");
+            assert_eq!(display.fold, fold, "{name} {utc}");
+
+            let stamp: jiff::Timestamp = utc.parse().unwrap();
+            let zoned = stamp.in_tz(name).unwrap();
+            let civil = zoned.datetime();
+            let candidate: jiff::civil::DateTime = expected.parse().unwrap();
+            assert_eq!(civil, candidate, "{name} {utc}");
+            let tz = jiff::tz::TimeZone::get(name).unwrap();
+            let ambiguous = tz.to_ambiguous_timestamp(civil);
+            let resolved = match fold {
+                None => ambiguous.unambiguous().unwrap(),
+                Some(CivilFold::Earlier) => ambiguous.earlier().unwrap(),
+                Some(CivilFold::Later) => ambiguous.later().unwrap(),
+            };
+            assert_eq!(resolved, stamp, "{name} {utc}");
+            assert_eq!(
+                parse_civil_datetime(&display.value, zone, display.fold),
+                Ok(instant),
+                "{name} {utc}"
+            );
+        }
+    }
+
     #[test]
     fn jiff_unsupported_values_preserve_legacy_resolution() {
         let zone = berlin();
