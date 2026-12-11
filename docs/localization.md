@@ -6,6 +6,10 @@
 
 The HTML admin formats numbers in `display_cell`: German uses periods for digit grouping, English uses commas. Fields ending in `_cents` use the project currency and two decimal places; stored values remain integer cents. Date values retain their database representation. The server does not call `Intl`.
 
+## Language of the native admin
+
+The saved `fexu_locale` cookie takes precedence. Without it, the admin selects the highest weighted supported primary language in `Accept-Language` (`en` or `de`). Region tags match their base language, zero-quality entries are ignored, and equal quality preserves header order. Without a supported preference the admin uses the configured default and fallback, then English. This correction applies to development source toward v0.3.0; it does not add a new locale.
+
 ## Language of the homepage
 
 `negotiate_locale` in `crates/fexu-api/src/pages.rs` checks in this order:
@@ -23,4 +27,4 @@ The selected language is added to the Tera context as `locale`; it never becomes
 
 ## Tests
 
-`examples/myshop/tests/admin_html.rs` checks the German login page, `Accept-Language: en` and switching to English. Tests in `crates/fexu-api/src/pages.rs` check English fallback and invalid locales. The admin registry tests reject invalid branding colors.
+`examples/myshop/tests/admin_html.rs` checks the login page for English and German headers, quality ranking and exclusions, and for saved-locale precedence. Tests in `crates/fexu-api/src/pages.rs` check English fallback and invalid locales. The admin registry tests reject invalid branding colors.
