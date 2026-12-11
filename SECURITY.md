@@ -1,36 +1,15 @@
 # Security policy
 
-Fexu is a pre-release framework. The Cargo version is `0.1.2`. There is no stable release and no commitment to provide security patches for older revisions.
-
 ## Reporting a vulnerability
 
-Do not report an exploitable vulnerability in a public issue, discussion, or pull request.
+Use GitHub’s [private vulnerability report form](https://github.com/Iam-Sanja/fexu-rs/security/advisories/new), or select **Report a vulnerability** on the repository’s [Security page](https://github.com/Iam-Sanja/fexu-rs/security). A GitHub sign-in is required. Do not post vulnerability details in public issues, discussions, or pull requests. If the private form is unavailable, ask for a private reporting channel without sharing any details publicly.
 
-Use GitHub Private Vulnerability Reporting if the repository owner has enabled it. This file does not enable that feature. Enabling it is a GitHub setting, described in [docs/github-maintenance.md](docs/github-maintenance.md).
+Include the affected crate or component, exact version or commit, relevant configuration, and observed impact. Use disposable data when documenting what you observed, and remove secrets, tokens, and personal data from logs and attachments. Coordinate disclosure through the private report. There is no bug bounty or guaranteed response time.
 
-Until that setting is confirmed, contact the maintainer privately through GitHub account `@Iam-Sanja`. No security email address is published.
+## Versions and maintenance
 
-Include the affected revision, the component, and a description that lets the maintainer reproduce the issue. Give the maintainer time to investigate before any public disclosure. There is no bounty program and no guaranteed response time.
+The latest published release is [Fexu 0.2.0](https://github.com/Iam-Sanja/fexu-rs/releases/tag/v0.2.0). `main` contains unreleased work toward 0.3.0; fixes on `main` are not automatically available on crates.io. Fexu remains experimental. Security fixes are best effort; older releases have no guaranteed backport or support window. See the [version guide](https://github.com/Iam-Sanja/fexu-rs/blob/main/manual/versions.md) for current release status.
 
-## Supported versions
+## Security boundaries
 
-| Version | Security maintenance |
-|---|---|
-| Git `main` at Cargo `0.1.0` | Best effort while the project is in pre-release development |
-| Any older milestone label | Not a supported release |
-| Future numbered releases | None exist yet |
-
-Milestone labels such as v0.27.1 are development notes. They are not supported releases.
-
-## Areas to treat carefully
-
-These notes describe the current design. They are not a promise that every deployment is safe.
-
-- **Authentication.** Passwords use Argon2id. There is no default admin password. `allow_anonymous = true` is an explicit public grant and is appropriate only for local demos.
-- **Sessions.** Sessions are server-side and use an HttpOnly cookie. CSRF protection applies to cookie-authenticated writes. Anonymous routes do not receive that cookie check.
-- **Password reset.** Reset tokens are not stored in background-job payloads. A reset message must not be placed on the job queue.
-- **Migrations.** The framework does not provide `migrate down`. Do not edit a migration that a real project has already applied. Tests must use a temporary or disposable database.
-- **Background jobs.** Delivery is at least once, not exactly once. `fexu jobs inspect` hides payloads unless `--show-payload` is passed. A requested payload can still contain personal data. The lease token is not printed.
-- **Bindings.** Generated projects and the example server bind to loopback by default. Do not publish a demo with anonymous model access on a public interface.
-
-The sample PostgreSQL password `fexu_dev_only` in `.env.example` and `compose.yaml` is a local development default. It is not a production credential.
+Fexu’s [threat model](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/security.md), [authentication and admin guide](https://github.com/Iam-Sanja/fexu-rs/blob/main/manual/topics/auth-and-admin.md), and [deployment guide](https://github.com/Iam-Sanja/fexu-rs/blob/main/manual/how-to/deployment.md) describe what the framework checks and what the application operator must configure. Anonymous model access is an explicit grant, custom routes need their own authorization, and the sample PostgreSQL credentials are for local development only. A passing [dependency audit](https://github.com/Iam-Sanja/fexu-rs/actions/workflows/security.yml) is not production certification.

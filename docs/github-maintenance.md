@@ -2,7 +2,7 @@
 
 This page records repository settings, contributor workflow and CI maintenance for [Iam-Sanja/fexu-rs](https://github.com/Iam-Sanja/fexu-rs). Settings were checked through GitHub's API on **2026-11-08** against main at `5c9bd7c438179b53d02f36130871ac42f313ef5e`, when the repository was named `Iam-Sanja/ferrioxid`. They may change independently of Git; Markdown cannot enforce them.
 
-The repository is already **public**. Use the [public release security checklist](public-release-checklist.md) to distinguish completed configuration from unresolved historical-secret, licensing, policy and contributor-flow reviews. Public source availability does not imply a stable crates.io release: Cargo `0.1.2` remains experimental. Component crates began publishing on 2026-11-14; check the [README](https://github.com/Iam-Sanja/fexu-rs/blob/main/README.md) and live crates.io entries for installation instructions.
+The repository is already **public**. Use the [public release security checklist](public-release-checklist.md) to distinguish completed configuration from unresolved historical-secret, licensing, policy and contributor-flow reviews. The latest published release is [v0.2.0](https://github.com/Iam-Sanja/fexu-rs/releases/tag/v0.2.0); work toward v0.3.0 on `main` remains experimental and unpublished. Use the [README](https://github.com/Iam-Sanja/fexu-rs/blob/main/README.md) for installation instructions.
 
 ## Tracked policies and workflows
 
@@ -11,7 +11,7 @@ The repository is already **public**. Use the [public release security checklist
 - [Dependabot](https://github.com/Iam-Sanja/fexu-rs/blob/main/.github/dependabot.yml) proposes weekly Cargo and GitHub Actions updates; it does not merge them.
 - [CODEOWNERS](https://github.com/Iam-Sanja/fexu-rs/blob/main/.github/CODEOWNERS) routes changes to `@Iam-Sanja`; it grants no permissions and the current ruleset does not require code-owner approval.
 - [Issue forms](https://github.com/Iam-Sanja/fexu-rs/blob/main/.github/ISSUE_TEMPLATE/config.yml) disallow blank issues and link to the security policy; the [PR template](https://github.com/Iam-Sanja/fexu-rs/blob/main/.github/pull_request_template.md) requests validation and security considerations.
-- [CONTRIBUTING](https://github.com/Iam-Sanja/fexu-rs/blob/main/CONTRIBUTING.md), [SECURITY](https://github.com/Iam-Sanja/fexu-rs/blob/main/SECURITY.md), [Code of Conduct](https://github.com/Iam-Sanja/fexu-rs/blob/main/CODE_OF_CONDUCT.md), [Governance](https://github.com/Iam-Sanja/fexu-rs/blob/main/GOVERNANCE.md) and [MIT license](../LICENSE-MIT) are present. Presence is not a complete accuracy, third-party-license or usable-contact audit. Known stale contributor/security wording is listed in the [open checklist tasks](public-release-checklist.md#1-publication-and-historical-exposure).
+- [CONTRIBUTING](https://github.com/Iam-Sanja/fexu-rs/blob/main/CONTRIBUTING.md), [SECURITY](https://github.com/Iam-Sanja/fexu-rs/blob/main/SECURITY.md), [Code of Conduct](https://github.com/Iam-Sanja/fexu-rs/blob/main/CODE_OF_CONDUCT.md), [Governance](https://github.com/Iam-Sanja/fexu-rs/blob/main/GOVERNANCE.md) and [MIT license](../LICENSE-MIT) are present. Presence is not a complete accuracy, third-party-license or usable-contact audit. Remaining policy and contact review is tracked in the [open checklist tasks](public-release-checklist.md#1-publication-and-historical-exposure).
 
 The former `.github/workflows/rust.yml` is historical; current instructions refer to `ci.yml` and `security.yml`. Current framework setup uses `fexu.toml`, `.fexu/`, `FEXU_*` and `_fexu_*`; see [the earlier name cleanup](ferrum-legacy-removal.md) for historical mappings and the intentional fresh-database requirement.
 
@@ -66,7 +66,7 @@ An unavailable endpoint is not proof of enablement or disablement. The private-r
 
 ## Security and contributor boundaries
 
-Vulnerabilities go to the [private report form](https://github.com/Iam-Sanja/fexu-rs/security/advisories/new), not public issues, discussions or PRs. `SECURITY.md` still uses conditional wording about the feature; this snapshot supplies the verified route. A GitHub username alone is not proof of a private messaging channel. Finish the policy/contact review before treating every published contact instruction as tested.
+Vulnerabilities go to the [private report form](https://github.com/Iam-Sanja/fexu-rs/security/advisories/new), not public issues, discussions or PRs. The [public Security overview](https://github.com/Iam-Sanja/fexu-rs/security) displayed the reporting link on 2026-12-11. The authenticated settings table above remains a dated snapshot; no test report was submitted.
 
 Public visibility grants no write access. Fork PRs must not receive privileged credentials or run outsider-controlled code through `pull_request_target`. Review workflow edits, artifact handling and dependency updates deliberately. The read-only default and source-level SHA pins do not establish a repository-wide Actions allowlist. Review returning contributors as well as first-time contributors; inspect the current approval policy rather than assuming all external builds require approval.
 

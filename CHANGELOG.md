@@ -2,6 +2,9 @@
 
 ## Unreleased — toward v0.3.0
 
+- Extend clean-room API-template upgrade coverage from published 0.2.0 to PostgreSQL, checking read-only planning and retaining data and migration history.
+- Update the GitHub Security policy with the private reporting route and distinguish published 0.2.0 from unreleased development.
+
 - Add a clean-room API-template SQLite upgrade check from published 0.2.0, verifying read-only planning and preservation of data and migration files.
 
 - Prototype opt-in record-title translation storage and fallback in the Board example for the v0.4.0 roadmap; no runtime or admin behavior changes for existing apps.
