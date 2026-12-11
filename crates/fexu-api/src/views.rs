@@ -1,6 +1,6 @@
 //! Lightweight responses for application views. Authentication stays in the existing service.
 
-use crate::pages::{message, Site};
+use crate::pages::{application_view_locale, message, Site};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::Json;
@@ -323,7 +323,7 @@ fn respond(
         "view response"
     );
     if wants_html(headers) {
-        let locale = locale_from(headers);
+        let locale = application_view_locale(headers);
         let title = message(locale, status_key(status));
         let shown = localize_detail(locale, &public_detail);
         let body = site
@@ -380,15 +380,6 @@ fn wants_html(headers: &HeaderMap) -> bool {
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.contains("text/html") && !value.contains("application/json"))
-}
-
-fn locale_from(headers: &HeaderMap) -> &'static str {
-    headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| value.to_ascii_lowercase().starts_with("en"))
-        .map(|_| "en")
-        .unwrap_or("de")
 }
 
 fn template_name(status: StatusCode) -> &'static str {
@@ -700,6 +691,43 @@ mod tests {
         let bytes = hidden.into_body().collect().await.unwrap().to_bytes();
         let hidden = String::from_utf8(bytes.to_vec()).unwrap();
         assert!(!hidden.contains("super-secret-value"));
+    }
+
+    #[tokio::test]
+    async fn html_errors_use_weighted_browser_languages() {
+        let site = crate::pages::Site::from_named(
+            &[(
+                "errors/404.html".to_owned(),
+                "<html lang=\"{{ locale }}\"><title>{{ title }}</title></html>".to_owned(),
+            )],
+            &crate::urls::RouteMap::default(),
+        )
+        .unwrap();
+        for (language, expected) in [
+            ("en;q=0, de-DE;q=0.7", "de"),
+            ("de;q=0.2, en-GB;q=0.9", "en"),
+            ("fr-FR", "de"),
+        ] {
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert("accept", "text/html".parse().unwrap());
+            headers.insert("accept-language", language.parse().unwrap());
+            let response = fail_in(
+                Some(&site),
+                &headers,
+                None,
+                StatusCode::NOT_FOUND,
+                "resource.not_found",
+                "Not found",
+                false,
+            );
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(
+                html.contains(&format!("<html lang=\"{expected}\">")),
+                "{html}"
+            );
+        }
     }
 
     #[tokio::test]

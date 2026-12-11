@@ -44,7 +44,7 @@ async fn exercise(db: DatabaseConnection) {
         .request(Method::GET, "/board/items/new")
         .header(header::ACCEPT.as_str(), "text/html")
         .expect("accept")
-        .header(header::ACCEPT_LANGUAGE.as_str(), "en")
+        .header(header::ACCEPT_LANGUAGE.as_str(), "de;q=0.2, en-GB;q=0.9")
         .expect("language")
         .send()
         .await
@@ -93,7 +93,7 @@ async fn exercise(db: DatabaseConnection) {
     let german = post_fields(
         &mut client,
         &html,
-        "de",
+        "en;q=0, de-DE;q=0.8",
         &[("title", &long), ("body", "behalten")],
     )
     .await;

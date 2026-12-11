@@ -33,4 +33,8 @@ Fexu server-rendered pages use **Tera** templates. You can extend layouts, inclu
 
 The generated project usually loads templates from `templates/`; app-local templates can be placed under `apps/<app>/templates/<app>/`. Project templates can override app templates when the app uses the project's supported override mode.
 
+## Browser language
+
+In development source toward v0.3.0, built-in HTML pages choose the highest-priority supported browser language (English or German) and ignore preferences marked `q=0`. Regional variants such as `en-GB` match their base language. For the project homepage and its 404/405 pages, a supported `?lang=` overrides the browser and the project locale is the fallback. Built-in CRUD forms and application error views still fall back to German when no supported browser preference is given. This choice sets `locale` for the template; it does not translate saved records or your own template text.
+
 Run `fexu dev` for local source/template changes; it restarts the application rather than acting as a production process manager. See [first-project tutorial](../tutorial/first-project.md).

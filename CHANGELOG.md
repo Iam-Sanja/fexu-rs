@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Honor weighted browser language preferences on built-in HTML project pages, CRUD forms and application errors while retaining their existing fallbacks.
+
 - Report native admin widget configuration errors in English without changing error codes or form validation.
 
 - Honor weighted browser language preferences in the native admin when no saved preference exists, including excluding `q=0` entries.
