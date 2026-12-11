@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-11. Reviewed baseline: `b27dfe4`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-11. Reviewed baseline: `6abf8bd`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -120,3 +120,7 @@ PR #368 passed all 14 retrieved CI jobs and verified nine reverse conversion fix
 PR #369 passed all 14 retrieved CI jobs and merged guarded runtime display. Before removing the direct chrono-tz dependency, the next acceptance slice inventories every legacy zone name and compares six historical/current/future UTC samples per non-UTC zone, with all three local fold choices. Missing Jiff names and display differences are reported, not silently treated as equivalence; public guarded outcomes must still match Chrono. Separate tests preserve exact names, aliases, Copy semantics and legacy dates outside the Jiff range. This is sampled evidence, not exhaustive transition equivalence. No dependency removal or behavior change; #370 passed all 14 retrieved CI jobs.
 
 PR #370 passed all 14 retrieved CI jobs, including the legacy-zone inventory and range boundaries. Its successful test output was captured by the Rust harness, so the actual differences were not visible. The next acceptance slice explicitly runs the locked inventory with --nocapture in the existing Linux CI job and reports missing zone names, direct Jiff display differences and direct Jiff parsing differences (including fold choice) separately. Guarded public outcomes still must match Chrono. These are bounded samples, not exhaustive equivalence. The report must be reviewed before selecting a replacement policy; no runtime or dependency change is included.
+
+PR #371 passed all 14 retrieved CI jobs after retrying a registry failure. Its Linux inventory compared 3,564 displays and 10,692 parse cases over 594 non-UTC legacy zone names: zero missing names, 21 display and 21 parsing differences (the same zone/time pairs, all parsing differences with no fold). Chrono remains authoritative. See the dependency assessment for the recorded evidence and migration decision.
+
+The PostgreSQL 17/18 fixture job now explicitly downloads each image with up to three attempts (90 seconds per attempt; 5 and 10 second delays), then starts the container with --pull=never. Exhausted pulls fail the job; container startup, readiness and actual tests are not retried. Mock regression coverage checks first-attempt success, recovery after one/two failures and final failure. Other GitHub-managed service image pulls are unchanged. CI verification is pending.

@@ -40,3 +40,21 @@ PR #368 passed all 14 retrieved CI jobs and verified nine reverse conversion fix
 PR #369 passed all 14 retrieved CI jobs and merged guarded runtime display. Before removing the direct chrono-tz dependency, the next acceptance slice inventories every legacy zone name and compares six historical/current/future UTC samples per non-UTC zone, with all three local fold choices. Missing Jiff names and display differences are reported, not silently treated as equivalence; public guarded outcomes must still match Chrono. Separate tests preserve exact names, aliases, Copy semantics and legacy dates outside the Jiff range. This is sampled evidence, not exhaustive transition equivalence. No dependency removal or behavior change; #370 passed all 14 retrieved CI jobs.
 
 PR #370 passed all 14 retrieved CI jobs, including the legacy-zone inventory and range boundaries. Its successful test output was captured by the Rust harness, so the actual differences were not visible. The next acceptance slice explicitly runs the locked inventory with --nocapture in the existing Linux CI job and reports missing zone names, direct Jiff display differences and direct Jiff parsing differences (including fold choice) separately. Guarded public outcomes still must match Chrono. These are bounded samples, not exhaustive equivalence. The report must be reviewed before selecting a replacement policy; no runtime or dependency change is included.
+
+PR #371 passed all 14 retrieved CI jobs after retrying a registry failure. Its Linux inventory compared 3,564 displays and 10,692 parse cases over 594 non-UTC legacy zone names: zero missing names, 21 display and 21 parsing differences (the same zone/time pairs, all parsing differences with no fold). Chrono remains authoritative. See the dependency assessment for the recorded evidence and migration decision.
+
+The PostgreSQL 17/18 fixture job now explicitly downloads each image with up to three attempts (90 seconds per attempt; 5 and 10 second delays), then starts the container with --pull=never. Exhausted pulls fail the job; container startup, readiness and actual tests are not retried. Mock regression coverage checks first-attempt success, recovery after one/two failures and final failure. Other GitHub-managed service image pulls are unchanged. CI verification is pending.
+
+## Observed compatibility differences (2026-12-11)
+
+Source: [Linux CI job for #371](https://github.com/Iam-Sanja/fexu-rs/actions/runs/48864333901/job/150263398061). All guarded public results still matched the legacy oracle. The differing UTC sample pairs were:
+
+| UTC sample | Zone names |
+| --- | --- |
+| 1900-01-15 12:00 | Africa/Blantyre, Africa/Bujumbura, Africa/Gaborone, Africa/Harare, Africa/Kigali, Africa/Lubumbashi, Africa/Lusaka, Africa/Maputo, Asia/Choibalsan, CET, EET, EST, HST, MET, WET |
+| 1970-01-15 12:00 | WET |
+| 2000-07-15 12:00 | Asia/Choibalsan |
+| 2026-07-15 12:00 | America/Asuncion |
+| 2050-07-15 12:00 | Africa/Casablanca, Africa/El_Aaiun, America/Asuncion |
+
+Do not infer which database is correct merely from disagreement. Do not silently substitute UTC for unsupported zoned instants, change the public Copy/static-label contract or drop leap-second behavior. Before removing chrono-tz, explicitly review a versioned TZDB behavior policy, historical aliases and the supported civil range; verify actual old/new offsets and round trips. Do not hard-code exceptions based only on six sampled dates. No advisory removal is claimed.
