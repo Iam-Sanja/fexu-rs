@@ -2,7 +2,7 @@
 
 [Overview](index.md) · Upgrade: [project-upgrade.md](project-upgrade.md) · Legacy: [legacy-projects.md](legacy-projects.md)
 
-**Implemented:** `crates/fexu-migrations/src/manifest.rs`, stored in `.fexu/project.json`. The Cargo version is `0.1.2`; the independent current template version is `0.24`. The preserved JSON example below shows the older `0.21` manifest format, which remains readable.
+**Implemented:** `crates/fexu-migrations/src/manifest.rs`, stored in `.fexu/project.json`. The current internal template version is `0.25`, independent of the Cargo version. The preserved JSON example below shows an older template (`0.21`) using manifest format `1`, which remains readable.
 
 ## Schema
 
@@ -30,7 +30,7 @@ The manifest itself is not in `files`. An SHA-256 applies only to the recorded c
 
 ## Generation
 
-`fexu new` writes a manifest after generating all API or fullstack project files. The manifest is not required at runtime. The dependency is `fexu` `=0.1.2` from crates.io unless `--fexu-path` points at a local checkout.
+`fexu new` writes a manifest after generating all API or fullstack project files. The manifest is not required at runtime. New registry projects currently pin `fexu = "=0.2.0"`; use `--fexu-path` to generate against a local checkout. See the [version guide](../manual/versions.md) for the published and development versions.
 
 ## Legacy
 

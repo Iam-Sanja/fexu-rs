@@ -138,6 +138,8 @@ Typical generated **fullstack** project: `fexu.toml`, `Cargo.toml`, `apps/*/mode
 
 ## Upgrade from 0.1.2
 
+Already on 0.2.0? See [Preparing to upgrade from 0.2.0 to 0.3.0](manual/how-to/upgrade-0.2-to-0.3.md) for the unreleased source rehearsal.
+
 Published **0.1.2** consumers need explicit source edits; `fexu upgrade` reports drift but does **not** fully rewrite application Rust or databases. Proven paths: published CLI → current checkout on disposable SQLite/PostgreSQL (see acceptance scripts and [upgrade guide](manual/how-to/upgrade-0.1.2-to-0.2.md)). Backup before migrating production data.
 
 ## Current status and limits
@@ -173,8 +175,6 @@ Development dependency maintenance replaces yanked serde, serde_core and serde_d
 
 The remaining four informational unmaintained dependency warnings and their migration constraints are tracked in the [dependency maintenance assessment](docs/security/unmaintained-dependencies.md). A passing audit is not a production-readiness guarantee.
 
-The civil-time migration evaluation adds a test-only Jiff comparison against existing Chrono behavior. Production time handling and public APIs remain unchanged. The parity test and all 14 retrieved CI jobs passed in #356.
+PR #356 introduced test-only Jiff parity checks. On development source, #358 also uses Jiff 1.1.1 during civil-time resolution; Chrono remains authoritative if results differ or Jiff cannot handle the input. Public date/time types and published 0.2.0 are unchanged.
 
 Development dependency maintenance: Redis client 1.8.4 (optional TLS backend), notify 9.0.0 (CLI watch tooling), and setup-node 7.2.0 (CI only, Node 22 unchanged). These updates do not change published v0.2.0 or public configuration. PR #357 passed all 14 retrieved CI jobs and was merged.
-
-The next civil-time migration slice promotes Jiff 1.1.1 to a core runtime dependency and compares its result with the existing Chrono resolver before returning it. Chrono remains authoritative on differences, unsupported dates, leap seconds and zone lookup failures. The public Copy zone type, exact IANA names, input syntax and formatting remain unchanged. The parity matrix adds a pre-epoch fractional timestamp (24 cases total). This is a guarded transition, not removal of Chrono-TZ; independent CI is required.

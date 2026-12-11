@@ -10,6 +10,8 @@
 
 ## New published 0.2.0 upgrade acceptance (#92, #93)
 
+For user-facing rehearsal steps, see [Preparing to upgrade from 0.2.0 to 0.3.0](../manual/how-to/upgrade-0.2-to-0.3.md).
+
 The first CI slice extends the existing fullstack fixture to the actual registry release 0.2.0 on both backends, with a documented one-line repair of the historical generator before baseline compilation. It also checks fresh API/fullstack registry scaffolding with the development CLI. Both new fullstack upgrade jobs passed on PR #262 (CI run 45380382399); the PR merged as `1703161`. Existing 0.1.2 regressions passed, including identity and privilege checks with the original session cookie.
 
 Both backend jobs also run an API-template upgrade from published 0.2.0. They compile the repaired project against the registry before switching to candidate source, verify read-only upgrade and migration planning, and check that an existing row and its original migration survive a new migration. PostgreSQL uses a disposable database, verifies the original recorded migration row, and compares logical dumps before and after planning. HTTP application behavior for the API template and persisted media across versions still require separate acceptance.

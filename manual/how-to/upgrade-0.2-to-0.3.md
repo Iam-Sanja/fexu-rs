@@ -1,0 +1,50 @@
+# Preparing to upgrade from Fexu 0.2.0 to 0.3.0
+
+!!! warning "Development guide, not a released upgrade"
+    Fexu 0.2.0 is the latest published release. The procedures below evaluate the 0.3.0 source checkout. They do not install 0.3.0 from crates.io or certify a production upgrade.
+
+If you still use 0.1.2, see the [0.1.2 → 0.2.0 guide](upgrade-0.1.2-to-0.2.md) first.
+
+## Rehearse on an isolated copy
+
+1. Record your exact Fexu version, application commit, enabled features and database backend. Keep the 0.2.0 binary, source and lockfile so you can rehearse a rollback.
+2. Take and verify backups of the database, applied migration files, uploads, and configuration. Preserve the session and CSRF secrets in the isolated copy when testing existing logins. Do not copy production credentials to a shared test environment.
+3. Use a disposable database and separate media storage. Check the actual database URL, media root or bucket, and public origin before starting the copy. Never use your production database or bucket for this procedure.
+
+## Build against matching Fexu source
+
+Build the candidate CLI from the same **recorded commit** as the candidate library. For example, from the Fexu checkout:
+
+```sh
+cargo build -p fexu-cli --bin fexu --locked
+```
+
+In the copied application’s `Cargo.toml`, replace the published Fexu dependency with a path to the candidate’s `crates/fexu` directory. Preserve the features you already use; for example, keep `admin-ui` in a fullstack application. Use the candidate CLI at `target/debug/fexu` from that checkout for the remaining commands (or `fexu.exe` on Windows), not the old installed CLI.
+
+The published 0.2.0 generator emitted a line in `src/project/mod.rs` that may still need a source edit. If you have not already applied it, propagate the resolver error:
+
+```rust
+let database_url = settings.resolved_database_url()?;
+```
+
+Compile and test your copied application. Review any direct dependencies and custom integrations against the candidate; the generated-project test does not cover them.
+
+## Review before changing the schema
+
+From the copied application, with the candidate CLI available as `fexu`:
+
+```sh
+cargo check --all-targets
+fexu upgrade --check
+fexu migrate plan
+```
+
+Both Fexu checks are read-only. `upgrade --check` can report a nonzero exit code for generated files you changed deliberately. Review the paths and do not treat unrelated errors as expected. Check the migration plan for missing files, checksum drift or unexpected operations. Do not delete, rewrite, reseal or baseline applied migrations to suppress a conflict.
+
+After reviewing the plan and confirming that backup restoration works, run `fexu migrate up` only in the isolated copy. Verify that old records and migration history remain intact. For a fullstack project, test fresh login, an existing session, roles and admin access. Verify your actual upload reads, writes and recovery separately. To roll back a schema change in the rehearsal, restore the matching pre-upgrade data and media before restarting the old binary; replacing only the binary is not a database rollback.
+
+## What CI has verified
+
+- [PR #364](https://github.com/Iam-Sanja/fexu-rs/pull/364) and [PR #365](https://github.com/Iam-Sanja/fexu-rs/pull/365) exercised the published 0.2.0 **API** template on SQLite and PostgreSQL. Read-only planning preserved the fixture, and a new migration retained the original row and migration.
+- [PR #262](https://github.com/Iam-Sanja/fexu-rs/pull/262) established the published 0.2.0 **fullstack** CI fixture on both backends. It exercises data, pre-existing admin/auth and session continuity, and is still run alongside the API upgrade.
+- These checks do **not** establish cross-version media compatibility, every API application’s HTTP behavior, or safe operation in a third-party production setup. Acceptance must be rerun on the final release candidate. See the [release acceptance plan](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/release-candidate-0.3.md).

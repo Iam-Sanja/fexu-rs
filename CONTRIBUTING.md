@@ -28,7 +28,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-SQLite is the default database. No database server is required for `cargo test --workspace`. PostgreSQL is optional. The ignored tests `postgres_http_roundtrip` and `postgres_migration_roundtrip` run only when `DATABASE_URL` points at a disposable PostgreSQL database and the tests are selected with `--ignored`.
+SQLite is the default database. No database server is required for `cargo test --workspace`. PostgreSQL is optional. The ignored tests `postgres_http_roundtrip` and `postgres_migration_roundtrip` are examples. For the required tests and their environment variables, see the [PostgreSQL CI job](.github/workflows/ci.yml). Select ignored tests with `--ignored` and use only a disposable PostgreSQL database.
 
 On a machine that already has the dependency cache, the same checks can use `--offline`. A clean environment must be allowed to download crates. Do not put `--offline` in GitHub Actions.
 
