@@ -12361,13 +12361,74 @@ pub(crate) fn theme_of(headers: &HeaderMap) -> String {
 }
 
 fn accept_language(headers: &HeaderMap) -> Option<String> {
-    let value = headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok()?;
-    if value.to_ascii_lowercase().contains("de") {
-        Some("de".to_owned())
-    } else if value.to_ascii_lowercase().contains("en") {
-        Some("en".to_owned())
-    } else {
-        None
+    let mut best = None;
+    let mut best_quality = 0.0;
+    for header in headers.get_all(header::ACCEPT_LANGUAGE) {
+        let Ok(value) = header.to_str() else { continue };
+        for range in value.split(',') {
+            let mut parts = range.split(';');
+            let tag = parts.next().unwrap_or_default().trim();
+            let primary = tag.split('-').next().unwrap_or_default();
+            let locale = if primary.eq_ignore_ascii_case("de") {
+                "de"
+            } else if primary.eq_ignore_ascii_case("en") {
+                "en"
+            } else {
+                continue;
+            };
+            let quality = parts
+                .filter_map(|parameter| parameter.trim().split_once('='))
+                .find(|(key, _)| key.trim().eq_ignore_ascii_case("q"))
+                .map_or(1.0, |(_, value)| value.trim().parse::<f64>().unwrap_or(0.0));
+
+            // Strict comparison keeps the first supported language on ties.
+            // Zero, malformed and out-of-range preferences are not selectable.
+            if quality > best_quality && quality <= 1.0 {
+                best = Some(locale);
+                best_quality = quality;
+            }
+        }
+    }
+    best.map(str::to_owned)
+}
+
+#[cfg(test)]
+mod locale_tests {
+    use super::*;
+
+    #[test]
+    fn admin_browser_locale_ranks_supported_languages() {
+        let header_cases = [
+            ("en-US,en;q=0.9,de;q=0.1", "en"),
+            ("de;q=0,en;q=0.5", "en"),
+            ("en;q=0.1,DE-AT;q=0.9", "de"),
+            ("fr;q=1.0,de;q=0.5,en;q=0.5", "de"),
+            ("fr;q=1.0,en;q=0.5,de;q=0.5", "en"),
+            ("en;q=0.5,de;q=NaN", "en"),
+            ("en;q=0.5,de;q=1.1", "en"),
+            ("en;q=0.5,de;q=not-a-number", "en"),
+            ("en;q=0.5,sr-Latn-DE;q=1", "en"),
+        ];
+        for (value, wanted) in header_cases {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ACCEPT_LANGUAGE, HeaderValue::from_static(value));
+            assert_eq!(locale_of(&headers, "en", "en"), wanted, "{value}");
+        }
+    }
+
+    #[test]
+    fn admin_browser_locale_keeps_cookie_precedence_and_configured_fallback() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::ACCEPT_LANGUAGE,
+            HeaderValue::from_static("fr-FR, de;q=0, en;q=0"),
+        );
+        assert_eq!(locale_of(&headers, "en", "de"), "en");
+        assert_eq!(locale_of(&headers, "fr", "de"), "de");
+        headers.append(header::ACCEPT_LANGUAGE, HeaderValue::from_static("de"));
+        assert_eq!(locale_of(&headers, "en", "en"), "de");
+        headers.insert(header::COOKIE, HeaderValue::from_static("fexu_locale=en"));
+        assert_eq!(locale_of(&headers, "en", "en"), "en");
     }
 }
 

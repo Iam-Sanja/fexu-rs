@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Honor weighted browser language preferences in the native admin when no saved preference exists, including excluding `q=0` entries.
+
 - Update the optional Redis client to 1.8.4, CLI notify to 9.0.0 and CI setup-node action to 7.2.0 (Node 22 unchanged).
 
 - Add a test-only Jiff civil-time parity matrix as preparation for maintained timezone handling.

@@ -1047,6 +1047,21 @@ async fn html_admin_works_without_javascript() {
     .unwrap();
     assert_eq!(english.status, 200);
     assert!(english.body.contains("Sign in"));
+    for (headers, wanted) in [
+        ("Accept-Language: en-US, en;q=0.9, de;q=0.1\r\n", "en"),
+        ("Accept-Language: de;q=0\r\n", "en"),
+        ("Accept-Language: en;q=0.2, de-DE;q=0.8\r\n", "de"),
+        ("Accept-Language: en\r\nCookie: fexu_locale=de\r\n", "de"),
+    ] {
+        let localized = call("GET", "/admin/login".into(), None, headers.into())
+            .await
+            .unwrap();
+        assert_eq!(localized.status, 200);
+        assert!(
+            localized.body.contains(&format!("<html lang=\"{wanted}\"")),
+            "{headers}"
+        );
+    }
     let login = call(
         "GET",
         "/admin/login?next=https://evil.example".into(),

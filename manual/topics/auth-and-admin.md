@@ -17,6 +17,12 @@ fexu dev
 
 The CLI prompts for a password. Visit the development server's `/admin` route to sign in. Keep `--staff` when an account must access the admin; do not assume `--superuser` alone activates staff status.
 
+## Admin language
+
+In unreleased development source toward v0.3.0, the saved admin language preference (English or German) takes precedence. Without a saved preference, the admin uses the highest-ranked supported entry in the browser's `Accept-Language` header. Regional tags such as `en-US` match their base language; entries with `q=0` are ignored, and ties follow the browser's order.
+
+If the header offers no supported language, the admin falls back to the configured project default, then the configured fallback, then English. The language preference changes the admin interface, not the content stored in your records.
+
 ## Roles and permissions
 
 ```sh
