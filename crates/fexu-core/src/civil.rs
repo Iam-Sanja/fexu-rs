@@ -466,6 +466,87 @@ mod tests {
         }
     }
 
+    // Inventory the entire legacy name set and sample historical and future
+    // rule differences without assuming the two bundled databases are identical.
+    #[test]
+    fn jiff_zone_compatibility_inventory() {
+        let mut missing = Vec::new();
+        let mut differences = Vec::new();
+        let mut compared = 0;
+        for zone in chrono_tz::TZ_VARIANTS {
+            let name = zone.name();
+            let configured = ProjectTimeZone::parse(name).unwrap();
+            if configured.is_utc() {
+                continue;
+            }
+            assert_eq!(configured.label(), name);
+            if jiff::tz::TimeZone::get(name).is_err() {
+                missing.push(name);
+            }
+            for utc in [
+                "1900-01-15T12:00:00Z",
+                "1970-01-15T12:00:00Z",
+                "2000-07-15T12:00:00Z",
+                "2026-01-15T12:00:00Z",
+                "2026-07-15T12:00:00Z",
+                "2050-07-15T12:00:00Z",
+            ] {
+                let instant = parse_datetime_utc(utc).unwrap();
+                let legacy = chrono_civil_display(instant, zone);
+                let candidate = jiff_civil_display(instant, zone);
+                if candidate.as_ref() != Some(&legacy) {
+                    differences.push((name, utc));
+                }
+                assert_eq!(format_civil_datetime(instant, configured), legacy);
+                let naive = parse_naive(&legacy.value).unwrap();
+                for fold in [None, Some(CivilFold::Earlier), Some(CivilFold::Later)] {
+                    let expected = chrono_civil_datetime(naive, zone, fold);
+                    assert_eq!(
+                        parse_civil_datetime(&legacy.value, configured, fold),
+                        expected,
+                        "{name} {utc} {fold:?}"
+                    );
+                }
+                compared += 1;
+            }
+        }
+        assert!(compared > 3_000, "incomplete zone inventory: {compared}");
+        eprintln!(
+            "Jiff zone compatibility: {compared} display samples; missing names: {missing:?}; display differences: {differences:?}"
+        );
+    }
+
+    #[test]
+    fn jiff_zone_input_and_range_boundaries() {
+        for name in ["", " UTC ", "utc", "Etc/UTC"] {
+            let zone = ProjectTimeZone::parse(name).unwrap();
+            assert!(zone.is_utc());
+            assert_eq!(zone.label(), "UTC");
+        }
+        for name in ["US/Eastern", "Etc/GMT+5", "Asia/Kathmandu"] {
+            let zone = ProjectTimeZone::parse(name).unwrap();
+            assert_eq!(zone.label(), name);
+            let copied = zone;
+            assert_eq!(zone, copied);
+        }
+        for name in ["europe/berlin", "Europe/Berln", "+02:00", "../UTC"] {
+            assert_eq!(ProjectTimeZone::parse(name), Err("validation.timezone"));
+        }
+        let zone = berlin();
+        let legacy_zone: chrono_tz::Tz = "Europe/Berlin".parse().unwrap();
+        let naive = chrono::NaiveDate::from_ymd_opt(10_000, 1, 15)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
+        assert!(jiff_civil_datetime(naive, legacy_zone, None).is_none());
+        let instant = naive.and_utc();
+        assert!(jiff_civil_display(instant, legacy_zone).is_none());
+        assert_eq!(
+            format_civil_datetime(instant, zone),
+            chrono_civil_display(instant, legacy_zone)
+        );
+    }
+
     #[test]
     fn jiff_unsupported_values_preserve_legacy_resolution() {
         let zone = berlin();
