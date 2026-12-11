@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Inventory legacy timezone names and sampled historical/future conversion compatibility before removing the direct chrono-tz dependency.
+
 - Add guarded Jiff runtime civil-time display and fold resolution, retaining the legacy output on differences and unsupported inputs.
 
 - Add independent reverse civil-time display and fold round-trip regression coverage for the Jiff migration.
