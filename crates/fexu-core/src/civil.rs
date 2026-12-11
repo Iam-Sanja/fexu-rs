@@ -472,7 +472,9 @@ mod tests {
     fn jiff_zone_compatibility_inventory() {
         let mut missing = Vec::new();
         let mut differences = Vec::new();
+        let mut parsing_differences = Vec::new();
         let mut compared = 0;
+        let mut parsing_compared = 0;
         for zone in chrono_tz::TZ_VARIANTS {
             let name = zone.name();
             let configured = ProjectTimeZone::parse(name).unwrap();
@@ -501,6 +503,11 @@ mod tests {
                 let naive = parse_naive(&legacy.value).unwrap();
                 for fold in [None, Some(CivilFold::Earlier), Some(CivilFold::Later)] {
                     let expected = chrono_civil_datetime(naive, zone, fold);
+                    let candidate = jiff_civil_datetime(naive, zone, fold);
+                    if candidate.as_ref() != Some(&expected) {
+                        parsing_differences.push((name, utc, fold));
+                    }
+                    parsing_compared += 1;
                     assert_eq!(
                         parse_civil_datetime(&legacy.value, configured, fold),
                         expected,
@@ -511,9 +518,22 @@ mod tests {
             }
         }
         assert!(compared > 3_000, "incomplete zone inventory: {compared}");
+        assert_eq!(parsing_compared, compared * 3);
         eprintln!(
-            "Jiff zone compatibility: {compared} display samples; missing names: {missing:?}; display differences: {differences:?}"
+            "Jiff compatibility summary: display={compared}, parsing={parsing_compared}, missing_names={}, display_differences={}, parsing_differences={}",
+            missing.len(),
+            differences.len(),
+            parsing_differences.len()
         );
+        for name in missing {
+            eprintln!("missing-zone: {name}");
+        }
+        for (name, utc) in differences {
+            eprintln!("display-difference: {name} {utc}");
+        }
+        for (name, utc, fold) in parsing_differences {
+            eprintln!("parsing-difference: {name} {utc} {fold:?}");
+        }
     }
 
     #[test]
