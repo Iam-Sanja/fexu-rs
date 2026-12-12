@@ -43,7 +43,7 @@ PR #370 passed all 14 retrieved CI jobs, including the legacy-zone inventory and
 
 PR #371 passed all 14 retrieved CI jobs after retrying a registry failure. Its Linux inventory compared 3,564 displays and 10,692 parse cases over 594 non-UTC legacy zone names: zero missing names, 21 display and 21 parsing differences (the same zone/time pairs, all parsing differences with no fold). Chrono remains authoritative. See the dependency assessment for the recorded evidence and migration decision.
 
-The PostgreSQL 17/18 fixture job now explicitly downloads each image with up to three attempts (90 seconds per attempt; 5 and 10 second delays), then starts the container with --pull=never. Exhausted pulls fail the job; container startup, readiness and actual tests are not retried. Mock regression coverage checks first-attempt success, recovery after one/two failures and final failure. Other GitHub-managed service image pulls are unchanged. CI verification is pending.
+The PostgreSQL 17/18 fixture job now explicitly downloads each image with up to three attempts (90 seconds per attempt; 5 and 10 second delays), then starts the container with --pull=never. Exhausted pulls fail the job; container startup, readiness and actual tests are not retried. Mock regression coverage checks first-attempt success, recovery after one/two failures and final failure. Other GitHub-managed service image pulls are unchanged. PR #372 passed all 14 retrieved CI jobs.
 
 ## Observed compatibility differences (2026-12-11)
 
@@ -58,3 +58,13 @@ Source: [Linux CI job for #371](https://github.com/Iam-Sanja/fexu-rs/actions/run
 | 2050-07-15 12:00 | Africa/Casablanca, Africa/El_Aaiun, America/Asuncion |
 
 Do not infer which database is correct merely from disagreement. Do not silently substitute UTC for unsupported zoned instants, change the public Copy/static-label contract or drop leap-second behavior. Before removing chrono-tz, explicitly review a versioned TZDB behavior policy, historical aliases and the supported civil range; verify actual old/new offsets and round trips. Do not hard-code exceptions based only on six sampled dates. No advisory removal is claimed.
+
+## Proposed timezone migration contract
+
+- Preserve persisted UTC instants and database representations. Never rewrite stored timestamps to reconcile different timezone rules.
+- Keep the existing default UTC path and exact legacy zone labels, aliases, Copy semantics and public Chrono types. Treat additions to accepted names as explicit compatibility changes.
+- A future Jiff-only zoned API must reject unsupported civil inputs explicitly, including out-of-range values and leap seconds, rather than silently normalizing or returning UTC. The existing infallible display API cannot adopt that error contract without a compatibility decision.
+- For v0.3.0 retain legacy-authoritative behavior unless a reviewed migration explicitly adopts the bundled Jiff rules and documents changed local-time interpretation. Do not select rules by a handful of sampled dates. Do not promise that future civil schedules retain the same UTC instant after a timezone database update.
+- Before a cutover, inspect the actual old/new civil values and resolved instants, verify Jiff self-round-trips for divergent display samples, document the affected behavior in the upgrade guide, and decide how to expose unsupported display inputs. A clean audit alone is not sufficient.
+
+This slice extends the existing CI report with both engines' actual values and asserts Jiff's own round-trip on divergent display samples when Jiff produces a value. It does not change runtime behavior. Full CI is pending.
