@@ -419,11 +419,7 @@ mod tests {
         let expression = "30 2 * * *";
         let zone = "europe/berlin";
         assert_eq!(next_after(expression, zone, before).unwrap(), earlier);
-        for after in [
-            earlier,
-            utc(2026, 10, 25, 1, 0),
-            utc(2026, 10, 25, 1, 30),
-        ] {
+        for after in [earlier, utc(2026, 10, 25, 1, 0), utc(2026, 10, 25, 1, 30)] {
             assert_eq!(next_after(expression, zone, after).unwrap(), tomorrow);
         }
     }
