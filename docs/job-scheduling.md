@@ -32,3 +32,5 @@ queue.enqueue::<NotePulseHandler>(&pulse, when).await?;
 ```
 
 `examples/notes` checks that this expression is accepted and that a process-local cache does not share entries with a second cache. The notes page cache in `examples/notes/src/cache_page.rs` is a separate explicit cache; it is not attached to the job queue.
+
+Development cron search now checks calendar fields before resolving timezone offsets and resolves the earlier Berlin fold without allocating a candidate vector. The UTC result is checked against the supported timestamp range. The existing five-field grammar, UTC/fixed/Berlin zone set, 366-day search limit, gap skipping, earlier-fold rule and at-least-once delivery remain unchanged. New regression tests cover sparse/impossible schedules, overlap boundaries and a fixed-offset UTC range boundary. Full CI is pending.
