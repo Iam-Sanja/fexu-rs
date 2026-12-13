@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Refresh the SHA-pinned Rust toolchain action and locked clap, ctrlc and rustls patch releases; retain AES-GCM 0.10 pending compatibility migration.
+
 - Freeze validated job handler timeouts at registration so lease sizing and execution share one bounded value.
 
 - Avoid unnecessary cron timezone resolution, preserve earlier-fold ordering and reject out-of-range UTC results.
