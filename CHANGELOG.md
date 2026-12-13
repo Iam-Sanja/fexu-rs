@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Freeze validated job handler timeouts at registration so lease sizing and execution share one bounded value.
+
 - Avoid unnecessary cron timezone resolution, preserve earlier-fold ordering and reject out-of-range UTC results.
 
 - Record actual timezone migration differences and verify Jiff self-round-trips before adopting changed timezone rules.
