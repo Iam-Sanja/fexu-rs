@@ -2025,3 +2025,44 @@ async fn postgres_storage_cleanup_job_contract() {
     storage_cleanup_job_contract(db).await;
     fixture.drop_database().await.unwrap();
 }
+
+struct ChangingTimeout {
+    calls: Arc<AtomicU32>,
+}
+
+#[async_trait]
+impl JobHandler for ChangingTimeout {
+    const NAME: &'static str = "changing_timeout";
+    const VERSION: u32 = 1;
+    type Payload = Label;
+
+    fn timeout(&self) -> std::time::Duration {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            std::time::Duration::from_secs(2)
+        } else {
+            std::time::Duration::from_secs(900)
+        }
+    }
+
+    async fn run(&self, _payload: Self::Payload, _ctx: &JobContext) -> Result<(), JobError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn registry_freezes_the_validated_handler_timeout() {
+    let calls = Arc::new(AtomicU32::new(0));
+    let mut registry = JobRegistry::new();
+    registry
+        .register(ChangingTimeout {
+            calls: calls.clone(),
+        })
+        .unwrap();
+    for _ in 0..3 {
+        assert_eq!(
+            registry.timeout_of(ChangingTimeout::NAME),
+            std::time::Duration::from_secs(2)
+        );
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}

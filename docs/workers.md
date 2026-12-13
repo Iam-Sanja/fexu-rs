@@ -70,3 +70,5 @@ Delivery is at least once. An Exactly-once guarantee does not provide Fexu. Two 
 | `jitter` | `true` | Add jitter to retry backoff |
 
 A project without `[jobs]` and without Worker starts as before.
+
+Development worker registry captures the validated handler timeout once at registration and reuses it for lease sizing and execution. A stateful handler can no longer change its timeout after validation or between claim and execution. A regression test uses a handler that would otherwise return 900 seconds after its initial valid timeout. Existing timeout limits, delivery semantics and public signatures are unchanged. Full CI pending.

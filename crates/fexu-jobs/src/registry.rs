@@ -48,6 +48,7 @@ trait ErasedHandler: Send + Sync {
 
 struct HandlerAdapter<H> {
     handler: H,
+    timeout: Duration,
 }
 
 #[async_trait]
@@ -60,7 +61,7 @@ where
     }
 
     fn timeout(&self) -> Duration {
-        self.handler.timeout()
+        self.timeout
     }
 
     async fn execute(&self, payload: &str, ctx: &JobContext) -> Result<(), JobError> {
@@ -99,8 +100,10 @@ impl JobRegistry {
                 "Der Handler ist bereits registriert.",
             ));
         }
-        self.handlers
-            .insert(name.to_owned(), Arc::new(HandlerAdapter { handler }));
+        self.handlers.insert(
+            name.to_owned(),
+            Arc::new(HandlerAdapter { handler, timeout }),
+        );
         Ok(())
     }
 
