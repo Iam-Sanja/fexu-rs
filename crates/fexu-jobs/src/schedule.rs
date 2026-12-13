@@ -83,12 +83,17 @@ pub fn next_after(expression: &str, zone: &str, after_unix: i64) -> Result<i64, 
         .ok_or_else(|| schedule("The next occurrence is outside the supported calendar range."))?;
     cursor = cursor.with_second(0).unwrap_or(cursor);
     for _ in 0..(366 * 24 * 60) {
-        match local_to_utc(&zone, cursor) {
-            LocalHit::Gap => {}
-            LocalHit::At(unix) if unix > after_unix && expression.matches(cursor) => {
-                return Ok(unix);
+        if expression.matches(cursor) {
+            match local_to_utc(&zone, cursor) {
+                LocalHit::Gap => {}
+                LocalHit::At(unix) if unix > after_unix => {
+                    // Fixed offsets can move a valid civil minute beyond Chrono's
+                    // UTC range. Never return an instant the queue cannot represent.
+                    unix_naive(unix)?;
+                    return Ok(unix);
+                }
+                LocalHit::At(_) => {}
             }
-            LocalHit::At(_) => {}
         }
         cursor = cursor
             .checked_add_signed(Duration::minutes(1))
@@ -144,17 +149,15 @@ fn local_to_utc(zone: &ScheduleZone, civil: NaiveDateTime) -> LocalHit {
             LocalHit::At(civil.and_utc().timestamp() - i64::from(*offset_secs))
         }
         ScheduleZone::EuropeBerlin => {
-            let mut hits = Vec::new();
-            for offset in [3600, 7200] {
+            // The larger offset yields the earlier UTC instant. Try it first
+            // so an overlap fires once without allocating a list of candidates.
+            for offset in [7200, 3600] {
                 let unix = civil.and_utc().timestamp() - i64::from(offset);
                 if offset_at(zone, unix) == offset {
-                    hits.push(unix);
+                    return LocalHit::At(unix);
                 }
             }
-            match hits.iter().min() {
-                Some(unix) => LocalHit::At(*unix),
-                None => LocalHit::Gap,
-            }
+            LocalHit::Gap
         }
     }
 }
@@ -406,6 +409,36 @@ mod tests {
         assert_eq!(folded, utc(2026, 10, 25, 0, 30));
         let again = next_after("30 2 * * *", "europe/berlin", folded).unwrap();
         assert_eq!(again, utc(2026, 10, 26, 1, 30));
+    }
+
+    #[test]
+    fn cron_search_keeps_strict_order_at_fold_boundaries() {
+        let before = utc(2026, 10, 25, 0, 29);
+        let earlier = utc(2026, 10, 25, 0, 30);
+        let tomorrow = utc(2026, 10, 26, 1, 30);
+        let expression = "30 2 * * *";
+        let zone = "europe/berlin";
+        assert_eq!(next_after(expression, zone, before).unwrap(), earlier);
+        for after in [earlier, utc(2026, 10, 25, 1, 0), utc(2026, 10, 25, 1, 30)] {
+            assert_eq!(next_after(expression, zone, after).unwrap(), tomorrow);
+        }
+    }
+
+    #[test]
+    fn sparse_and_impossible_cron_expressions_remain_bounded() {
+        let after = utc(2026, 1, 1, 0, 0);
+        assert_eq!(
+            next_after("0 9 31 12 *", "europe/berlin", after).unwrap(),
+            utc(2026, 12, 31, 8, 0)
+        );
+        assert!(next_after("0 9 31 2 *", "europe/berlin", after).is_err());
+    }
+
+    #[test]
+    fn cron_never_returns_an_unrepresentable_utc_instant() {
+        let max = chrono::DateTime::<chrono::Utc>::MAX_UTC.timestamp();
+        let after = max - 30;
+        assert!(next_after("* * * * *", "fixed-14:00", after).is_err());
     }
 
     #[test]

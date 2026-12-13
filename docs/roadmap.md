@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-12. Reviewed baseline: `5f54542`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-12. Reviewed baseline: `9751b6e`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -126,3 +126,7 @@ PR #371 passed all 14 retrieved CI jobs after retrying a registry failure. Its L
 The PostgreSQL 17/18 fixture job now explicitly downloads each image with up to three attempts (90 seconds per attempt; 5 and 10 second delays), then starts the container with --pull=never. Exhausted pulls fail the job; container startup, readiness and actual tests are not retried. Mock regression coverage checks first-attempt success, recovery after one/two failures and final failure. Other GitHub-managed service image pulls are unchanged. PR #372 passed all 14 retrieved CI jobs.
 
 PR #372 passed all 14 retrieved CI jobs, including the mocked image-download retry contract and PostgreSQL 17/18 fixture tests. The next Jiff acceptance slice reports actual legacy and candidate local values and resolved instants for divergent samples and verifies candidate self-round-trips. The proposed migration contract retains legacy behavior until a reviewed timezone-rule and unsupported-range policy is adopted. No dependency removal or runtime change is claimed.
+
+Development cron search now checks calendar fields before resolving timezone offsets and resolves the earlier Berlin fold without allocating a candidate vector. The UTC result is checked against the supported timestamp range. The existing five-field grammar, UTC/fixed/Berlin zone set, 366-day search limit, gap skipping, earlier-fold rule and at-least-once delivery remain unchanged. New regression tests cover sparse/impossible schedules, overlap boundaries and a fixed-offset UTC range boundary. Full CI is pending.
+
+PR #373 passed all 14 retrieved CI jobs. All 21 divergent Jiff display samples round-tripped under Jiff's own rules. Actual examples: America/Asuncion at 2026-07-15 12:00 UTC displays 08:00 with legacy rules and 09:00 with Jiff; Africa/Casablanca at 2050-07-15 12:00 UTC displays 13:00 versus 12:00. Legacy behavior remains authoritative. Further dependency cutover requires an explicit reviewed compatibility policy; prioritize remaining functional v0.3.0 acceptance work meanwhile.

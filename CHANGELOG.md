@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Avoid unnecessary cron timezone resolution, preserve earlier-fold ordering and reject out-of-range UTC results.
+
 - Record actual timezone migration differences and verify Jiff self-round-trips before adopting changed timezone rules.
 
 - Bound PostgreSQL 17/18 fixture image download retries without retrying database tests; record Jiff compatibility inventory evidence.
