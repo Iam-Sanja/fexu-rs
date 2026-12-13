@@ -35,13 +35,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust 1.89
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.89.0
       - name: Verify optional dependency lockfile
         run: cargo metadata --locked --format-version 1 --features fexu/s3-storage,fexu/redis-cache >/dev/null
       - name: Install PostgreSQL client
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+        run: bash scripts/ci-install-postgres-client.sh
       - name: Check feature and run S3 tests
         env:
           FEXU_TEST_S3_POSTGRES_URL: postgres://fexu:fexu_dev_only@127.0.0.1:5432/fexu
@@ -58,7 +58,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust 1.89
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.89.0
       - name: Verify optional dependency lockfile
@@ -77,7 +77,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install PostgreSQL client
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+        run: bash scripts/ci-install-postgres-client.sh
       - name: Real PostgreSQL backup and restore
         run: bash scripts/test-deployment-backup.sh
       - name: Compose HTTPS and runtime failure drill
@@ -96,7 +96,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
           components: rustfmt, clippy
@@ -229,15 +229,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
       - name: Cache Cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install PostgreSQL client
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client > /dev/null
+          bash scripts/ci-install-postgres-client.sh
       - name: Published-to-source auth and session upgrade on disposable PostgreSQL
         timeout-minutes: 35
         env:
@@ -279,7 +278,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
       - name: Cache Cargo
@@ -288,7 +287,7 @@ jobs:
         run: cargo build -p fexu-cli --bin fexu --locked
       - name: Install PostgreSQL client
         if: matrix.backend == 'postgres'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+        run: bash scripts/ci-install-postgres-client.sh
       - name: Compile new registry projects against published 0.2.0
         if: matrix.backend == 'sqlite'
         shell: bash
@@ -351,7 +350,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
           components: rustfmt, clippy
@@ -363,8 +362,7 @@ jobs:
         env:
           PGPASSWORD: fexu_dev_only
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client > /dev/null
+          bash scripts/ci-install-postgres-client.sh
           psql -h 127.0.0.1 -U fexu -d postgres -v ON_ERROR_STOP=1 \
             -c 'DROP DATABASE IF EXISTS fexu_migrations_down_test WITH (FORCE);' \
             -c 'CREATE DATABASE fexu_migrations_down_test;'
@@ -537,7 +535,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: stable
 
@@ -592,7 +590,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install minimum supported Rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.89.0
       - name: Check workspace and regression test code
