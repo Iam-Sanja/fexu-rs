@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Migrate AES-GCM to 0.11.1 while preserving stored MFA formats and rejecting malformed nonce lengths.
+
 - Refresh the SHA-pinned Rust toolchain action and locked clap, ctrlc and rustls patch releases; retain AES-GCM 0.10 pending compatibility migration.
 
 - Freeze validated job handler timeouts at registration so lease sizing and execution share one bounded value.

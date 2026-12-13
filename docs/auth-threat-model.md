@@ -42,3 +42,5 @@ Deployments that already confirmed TOTP should keep the current CSRF secret unti
 Account close does not remove files. An application that skips `purge_owner` leaves the owner's bytes on disk.
 
 Header checks on uploads are not a malware scanner. See [storage-remote.md](storage-remote.md).
+
+PR #381 passed all 14 retrieved CI jobs, including the signed Ubuntu-only PostgreSQL client setup. Superseded #375, #376, #377 and #379 are closed. The next development slice upgrades AES-GCM to 0.11.1, preserving AES-256-GCM, 96-bit random nonces, user UUID associated data, hexadecimal ciphertext/tag and legacy/v2 nonce formats. The existing OS randomness API supplies the nonce and fails closed on entropy failure; malformed nonce lengths are rejected before decryption. An independent fixed ciphertext fixture checks both stored formats and rejection of invalid user/nonce/ciphertext. No key rotation, database migration or MFA reset is intended. Full CI is pending; #378 remains open until the replacement passes.
