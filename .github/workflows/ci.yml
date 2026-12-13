@@ -41,7 +41,7 @@ jobs:
       - name: Verify optional dependency lockfile
         run: cargo metadata --locked --format-version 1 --features fexu/s3-storage,fexu/redis-cache >/dev/null
       - name: Install PostgreSQL client
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+        run: bash scripts/ci-install-postgres-client.sh
       - name: Check feature and run S3 tests
         env:
           FEXU_TEST_S3_POSTGRES_URL: postgres://fexu:fexu_dev_only@127.0.0.1:5432/fexu
@@ -77,7 +77,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install PostgreSQL client
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+        run: bash scripts/ci-install-postgres-client.sh
       - name: Real PostgreSQL backup and restore
         run: bash scripts/test-deployment-backup.sh
       - name: Compose HTTPS and runtime failure drill
@@ -236,8 +236,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install PostgreSQL client
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client > /dev/null
+          bash scripts/ci-install-postgres-client.sh
       - name: Published-to-source auth and session upgrade on disposable PostgreSQL
         timeout-minutes: 35
         env:
@@ -288,7 +287,7 @@ jobs:
         run: cargo build -p fexu-cli --bin fexu --locked
       - name: Install PostgreSQL client
         if: matrix.backend == 'postgres'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+        run: bash scripts/ci-install-postgres-client.sh
       - name: Compile new registry projects against published 0.2.0
         if: matrix.backend == 'sqlite'
         shell: bash
@@ -363,8 +362,7 @@ jobs:
         env:
           PGPASSWORD: fexu_dev_only
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client > /dev/null
+          bash scripts/ci-install-postgres-client.sh
           psql -h 127.0.0.1 -U fexu -d postgres -v ON_ERROR_STOP=1 \
             -c 'DROP DATABASE IF EXISTS fexu_migrations_down_test WITH (FORCE);' \
             -c 'CREATE DATABASE fexu_migrations_down_test;'
