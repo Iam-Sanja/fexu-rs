@@ -1,5 +1,5 @@
 //! Persisted auth/session continuity across a database reconnect and a repeat
-//! application of the auth migration set. The six embedded migration artifacts
+//! application of the auth migration set. The first six embedded migration artifacts
 //! were verified byte-identical to tag v0.1.2 on 2026-11-20. This test does NOT
 //! execute the published v0.1.2 auth library or a v0.2.0 candidate.
 use crate::password::ephemeral_password;
@@ -12,8 +12,8 @@ async fn assert_continuity(url: &str) -> Result<(), String> {
     let applied = crate::apply_migrations(&db)
         .await
         .map_err(|error| error.to_string())?;
-    if applied.len() != 6 {
-        return Err(format!("expected six fresh auth migrations: {applied:?}"));
+    if applied.len() != 7 {
+        return Err(format!("expected seven fresh auth migrations: {applied:?}"));
     }
     let auth = AuthService::new(db.clone(), AuthConfig::development());
     let password = ephemeral_password();
