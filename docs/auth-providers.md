@@ -47,3 +47,5 @@ Authenticated POSTs still require the session cookie and CSRF header. Login and 
 | `POST /auth/account/close` | `password` | User inactive |
 
 For newly stored `v2.` TOTP secrets, recovery records and reauthentication proofs, `FEXU_MFA_KEY` is independent of the CSRF secret. Rotating `FEXU_MFA_KEY` without a supported re-encryption plan makes current TOTP secrets unreadable. Legacy TOTP, unused legacy recovery records and `v1.` proofs can still depend on the historical CSRF-derived key; rotating `FEXU_CSRF_SECRET` invalidates those legacy records. See [auth threat model](auth-threat-model.md) before key rotation.
+
+OIDC development starts with private PKCE S256 verifier primitives (#172): 32 bytes of OS entropy, unpadded base64url, strict RFC 7636 length/alphabet and SHA-256 challenge, redacted Debug, RFC known-answer and invalid-input tests. No authorization transaction, provider HTTP, token validation, account link, session or route is implemented by this slice. RemoteProtocol::is_implemented remains false; #172–#174 stay open. CI pending.
