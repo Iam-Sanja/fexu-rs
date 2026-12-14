@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add private OIDC deployment-pinned provider configuration validation without enabling external login.
+
 - Begin private OIDC PKCE S256 primitives without enabling remote login; close scoped worker acceptance after cross-backend process tests.
 
 - Extend the existing Unix worker subprocess crash/recovery and SIGTERM contract to disposable PostgreSQL in required CI.
