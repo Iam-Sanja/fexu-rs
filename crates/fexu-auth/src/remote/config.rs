@@ -24,7 +24,9 @@ impl ProviderConfig {
         checked_url(redirect_uri, environment, false)?;
         if client_id.is_empty()
             || client_id.len() > 1024
-            || client_id.chars().any(|c| c.is_control() || c.is_whitespace())
+            || client_id
+                .chars()
+                .any(|c| c.is_control() || c.is_whitespace())
         {
             return Err(invalid_config());
         }
@@ -62,11 +64,7 @@ fn invalid_config() -> AuthError {
     AuthError::Validation("oidc provider configuration invalid".into())
 }
 
-fn checked_url(
-    value: &str,
-    _environment: Environment,
-    issuer: bool,
-) -> Result<(), AuthError> {
+fn checked_url(value: &str, _environment: Environment, issuer: bool) -> Result<(), AuthError> {
     // Reject parser normalizations that could change the configured identity.
     if value.len() > 4096
         || !value.starts_with("https://")
@@ -100,7 +98,9 @@ fn checked_url(
         Some(Host::Ipv6(ip))
             if !ip.is_loopback()
                 && !ip.is_unspecified()
-                && !ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_unspecified()) => {}
+                && !ip
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_unspecified()) => {}
         _ => return Err(invalid_config()),
     }
     Ok(())
@@ -115,8 +115,8 @@ mod tests {
 
     #[test]
     fn exact_configured_strings_are_preserved() {
-        let config = ProviderConfig::new(Environment::Production, ISSUER, "client", CALLBACK)
-            .unwrap();
+        let config =
+            ProviderConfig::new(Environment::Production, ISSUER, "client", CALLBACK).unwrap();
         assert_eq!(config.issuer(), ISSUER);
         assert_eq!(config.client_id(), "client");
         assert_eq!(config.redirect_uri(), CALLBACK);
@@ -162,8 +162,8 @@ mod tests {
         )
         .is_err());
         for client in ["", " ", "client\nsecret"] {
-            let error = ProviderConfig::new(Environment::Production, ISSUER, client, CALLBACK)
-                .unwrap_err();
+            let error =
+                ProviderConfig::new(Environment::Production, ISSUER, client, CALLBACK).unwrap_err();
             assert_eq!(error.to_string(), "oidc provider configuration invalid");
         }
     }
