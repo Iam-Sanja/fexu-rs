@@ -1,4 +1,4 @@
-//! Real Unix worker subprocess recovery against a private SQLite database.
+//! Real Unix worker subprocess recovery against isolated SQLite and PostgreSQL databases.
 #![cfg(unix)]
 
 use async_trait::async_trait;
@@ -60,11 +60,12 @@ fn database_url(root: &Path) -> String {
 }
 
 // Spawn only the current test executable, not a CLI configured by the shell.
-fn spawn_worker(root: &Path) -> WorkerProcess {
+fn spawn_worker(root: &Path, url: &str) -> WorkerProcess {
     WorkerProcess(
         Command::new(std::env::current_exe().expect("test executable"))
             .args(["--exact", "worker_child", "--ignored", "--nocapture"])
             .env("FEXU_TEST_WORKER_ROOT", root)
+            .env("FEXU_TEST_WORKER_DATABASE_URL", url)
             .spawn()
             .expect("spawn worker"),
     )
@@ -82,9 +83,15 @@ fn worker_child() {
         .file_name()
         .and_then(|name| name.to_str())
         .is_some_and(|name| name.starts_with("fexu-worker-process-")));
-    assert!(root.join("jobs.sqlite").is_file());
+    let url = std::env::var("FEXU_TEST_WORKER_DATABASE_URL").expect("fixture database");
+    if url.starts_with("sqlite:") {
+        assert_eq!(url, database_url(&root));
+        assert!(root.join("jobs.sqlite").is_file());
+    } else {
+        assert!(url.starts_with("postgres://") || url.starts_with("postgresql://"));
+    }
     let mut host = WorkerHost::new(WorkerConfig {
-        database_url: database_url(&root),
+        database_url: url,
         enabled: true,
         poll_ms: 50,
         concurrency: 1,
@@ -128,19 +135,36 @@ async fn enqueue(queue: &Queue) -> Uuid {
     id
 }
 
-#[tokio::test]
-async fn worker_process_recovery() {
+fn scratch_directory() -> Scratch {
     let root = std::env::temp_dir().join(format!("fexu-worker-process-{}", Uuid::new_v4()));
     std::fs::create_dir(&root).expect("private fixture directory");
-    let scratch = Scratch(root);
-    let db = fexu_db::connect(&database_url(&scratch.0))
-        .await
-        .expect("database");
+    Scratch(root)
+}
+
+#[tokio::test]
+async fn worker_process_recovery() {
+    let scratch = scratch_directory();
+    let url = database_url(&scratch.0);
+    worker_process_recovery_contract(&scratch, &url).await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL"]
+async fn postgres_worker_process_recovery() {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+    let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+    let scratch = scratch_directory();
+    worker_process_recovery_contract(&scratch, fixture.url()).await;
+    fixture.drop_database().await.unwrap();
+}
+
+async fn worker_process_recovery_contract(scratch: &Scratch, url: &str) {
+    let db = fexu_db::connect(url).await.expect("database");
     apply_migrations(&db).await.expect("migrations");
-    let queue = Queue::new(db, Arc::new(SystemClock), JobPolicy::default());
+    let queue = Queue::new(db.clone(), Arc::new(SystemClock), JobPolicy::default());
     let id = enqueue(&queue).await;
 
-    let mut first = spawn_worker(&scratch.0);
+    let mut first = spawn_worker(&scratch.0, url);
     wait_for_marker(&mut first, &scratch.0.join(format!("{id}-1"))).await;
     let running = queue.get(id).await.expect("first lease");
     assert_eq!(running.attempts, 1);
@@ -150,7 +174,7 @@ async fn worker_process_recovery() {
 
     // Start before the lease expires; the next process must recover the same
     // persistent job, not create a new one.
-    let mut second = spawn_worker(&scratch.0);
+    let mut second = spawn_worker(&scratch.0, url);
     wait_for_marker(&mut second, &scratch.0.join(format!("{id}-2"))).await;
     let recovered = queue.get(id).await.expect("second lease");
     assert_eq!(recovered.attempts, 2);
@@ -188,4 +212,8 @@ async fn worker_process_recovery() {
     );
     assert!(!scratch.0.join(format!("{following}-1")).exists());
     assert!(!scratch.0.join(format!("{id}-3")).exists());
+    drop(second);
+    drop(first);
+    drop(queue);
+    db.close().await.expect("close fixture database");
 }
