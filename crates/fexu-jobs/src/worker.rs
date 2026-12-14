@@ -151,8 +151,10 @@ impl Worker {
     fn lease_for(&self, names: &[&str]) -> i64 {
         let mut lease = self.lease_secs;
         for name in names {
-            let timeout = i64::try_from(self.registry.timeout_of(name).as_secs()).unwrap_or(30);
-            lease = lease.max(timeout.saturating_add(5));
+            let timeout = self.registry.timeout_of(name);
+            let seconds = timeout.as_secs() + u64::from(timeout.subsec_nanos() != 0);
+            let seconds = i64::try_from(seconds).unwrap_or(120);
+            lease = lease.max(seconds.saturating_add(5));
         }
         lease.min(600)
     }

@@ -1524,6 +1524,90 @@ async fn postgres_handlers_overlap(queue: &Queue) {
     }
 }
 
+struct DrainProbe {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    queue: Queue,
+    clock: ManualClock,
+}
+
+#[async_trait]
+impl JobHandler for DrainProbe {
+    const NAME: &'static str = "notes_drain_probe";
+    const VERSION: u32 = 1;
+    type Payload = Label;
+
+    fn timeout(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(1500)
+    }
+
+    async fn run(&self, _payload: Self::Payload, ctx: &JobContext) -> Result<(), JobError> {
+        let row = self.queue.get(ctx.id).await?;
+        assert_eq!(row.status, JobStatus::Running);
+        assert_eq!(row.lease_expires_at, Some(self.clock.unix()? + 7));
+        self.stop.store(true, Ordering::SeqCst);
+        tokio::task::yield_now().await;
+        Ok(())
+    }
+}
+
+async fn shutdown_drains_claimed_job(queue: &Queue, clock: &ManualClock) {
+    let stop = stop_flag();
+    let mut ids = Vec::new();
+    for _ in 0..2 {
+        let outcome = queue
+            .enqueue::<DrainProbe>(
+                &Label {
+                    label: "drain".into(),
+                },
+                When::now(),
+            )
+            .await
+            .expect("enqueue");
+        let EnqueueOutcome::Created(id) = outcome else {
+            panic!("new job");
+        };
+        ids.push(id);
+    }
+    let mut registry = JobRegistry::new();
+    registry
+        .register(DrainProbe {
+            stop: stop.clone(),
+            queue: queue.clone(),
+            clock: clock.clone(),
+        })
+        .expect("register");
+    let worker = Worker::new(queue.clone(), registry, 5, 50, 1);
+    tokio::time::timeout(std::time::Duration::from_secs(10), worker.run(&stop))
+        .await
+        .expect("worker did not stop")
+        .expect("worker");
+    let mut succeeded = 0;
+    let mut pending = 0;
+    for id in ids {
+        let row = queue.get(id).await.expect("job");
+        match row.status {
+            JobStatus::Succeeded => {
+                succeeded += 1;
+                assert_eq!(row.attempts, 1);
+            }
+            JobStatus::Pending => {
+                pending += 1;
+                assert_eq!(row.attempts, 0);
+            }
+            other => panic!("unexpected status: {other:?}"),
+        }
+    }
+    assert_eq!((succeeded, pending), (1, 1));
+}
+
+#[tokio::test]
+async fn sqlite_shutdown_drains_claimed_job() {
+    let (queue, clock, path) = started().await;
+    shutdown_drains_claimed_job(&queue, &clock).await;
+    drop(queue);
+    let _ = std::fs::remove_file(path);
+}
+
 #[tokio::test]
 #[ignore = "requires DATABASE_URL and a running PostgreSQL database"]
 async fn postgres_job_claim_and_rollback() {
@@ -1863,6 +1947,7 @@ async fn postgres_job_claim_and_rollback() {
         .expect("connection recovered");
     crash_exhausts_attempt_budget(&queue, &clock).await;
     postgres_handlers_overlap(&queue).await;
+    shutdown_drains_claimed_job(&queue, &clock).await;
     clock.advance(8 * 24 * 60 * 60);
     let removed = queue.retain().await.expect("retain");
     assert!(
