@@ -1,7 +1,9 @@
-//! OIDC, OAuth, and passkeys are not implemented.
+//! Remote login is not implemented. Internal OIDC PKCE primitives are under development.
 //!
 //! Limitations are documented in `docs/auth-threat-model.md`. No method
 //! reports an external login as successful.
+
+mod pkce;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteProtocol {

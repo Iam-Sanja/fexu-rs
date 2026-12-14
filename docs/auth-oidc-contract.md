@@ -169,3 +169,5 @@ Implementation is split so none of it can be described as done by this document:
 4. #175 — optional cross-process rate limiting and `jti` replay storage. Single-use state and single-use authorization codes are required in the database before this item. Process-local login limits remain the current residual until that item lands.
 
 Passkeys stay unimplemented and are not part of these four items. Back-channel logout is not part of item 1.
+
+OIDC development starts with private PKCE S256 verifier primitives (#172): 32 bytes of OS entropy, unpadded base64url, strict RFC 7636 length/alphabet and SHA-256 challenge, redacted Debug, RFC known-answer and invalid-input tests. No authorization transaction, provider HTTP, token validation, account link, session or route is implemented by this slice. RemoteProtocol::is_implemented remains false; #172–#174 stay open. CI pending.
