@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Round fractional worker timeouts up for lease sizing and exercise cooperative shutdown on both databases.
+
 - Migrate AES-GCM to 0.11.1 while preserving stored MFA formats and rejecting malformed nonce lengths.
 
 - Refresh the SHA-pinned Rust toolchain action and locked clap, ctrlc and rustls patch releases; retain AES-GCM 0.10 pending compatibility migration.
