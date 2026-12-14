@@ -159,9 +159,7 @@ async fn postgres_worker_process_recovery() {
 }
 
 async fn worker_process_recovery_contract(scratch: &Scratch, url: &str) {
-    let db = fexu_db::connect(url)
-        .await
-        .expect("database");
+    let db = fexu_db::connect(url).await.expect("database");
     apply_migrations(&db).await.expect("migrations");
     let queue = Queue::new(db.clone(), Arc::new(SystemClock), JobPolicy::default());
     let id = enqueue(&queue).await;
