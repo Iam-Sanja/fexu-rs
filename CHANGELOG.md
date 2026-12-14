@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Extend the existing Unix worker subprocess crash/recovery and SIGTERM contract to disposable PostgreSQL in required CI.
+
 - Round fractional worker timeouts up for lease sizing and exercise cooperative shutdown on both databases.
 
 - Migrate AES-GCM to 0.11.1 while preserving stored MFA formats and rejecting malformed nonce lengths.
