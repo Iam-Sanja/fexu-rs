@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add private OIDC authorization material and pending transaction binding; durable consumption remains pending.
+
 - Add private OIDC deployment-pinned provider configuration validation without enabling external login.
 
 - Begin private OIDC PKCE S256 primitives without enabling remote login; close scoped worker acceptance after cross-backend process tests.
