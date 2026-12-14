@@ -3,6 +3,7 @@
 //! Limitations are documented in `docs/auth-threat-model.md`. No method
 //! reports an external login as successful.
 
+mod config;
 mod pkce;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
