@@ -6,7 +6,7 @@
 use crate::error::AuthError;
 use crate::service::constant_eq;
 use aes_gcm::aead::{Aead, KeyInit as AeadKeyInit, Payload};
-use aes_gcm::{AeadCore, Aes256Gcm, Nonce};
+use aes_gcm::{Aes256Gcm, Nonce};
 use hmac::{Hmac, KeyInit, Mac};
 use rand_core::{OsRng, RngCore};
 use sha1::Sha1;
@@ -103,7 +103,9 @@ pub fn seal(
 ) -> Result<(String, String), AuthError> {
     let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|_| AuthError::Validation("mfa key is invalid".into()))?;
-    let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
+    let mut nonce = Nonce::default();
+    getrandom::getrandom(nonce.as_mut_slice())
+        .map_err(|_| AuthError::Validation("mfa secret could not be stored".into()))?;
     let ciphertext = cipher
         .encrypt(
             &nonce,
@@ -125,10 +127,12 @@ pub fn open(
     let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|_| AuthError::Validation("mfa key is invalid".into()))?;
     let nonce = decode_hex(nonce_hex)?;
+    let nonce = Nonce::try_from(nonce.as_slice())
+        .map_err(|_| AuthError::Validation("mfa secret could not be read".into()))?;
     let ciphertext = decode_hex(cipher_hex)?;
     cipher
         .decrypt(
-            Nonce::from_slice(&nonce),
+            &nonce,
             Payload {
                 msg: &ciphertext,
                 aad: user_id.as_bytes(),
@@ -367,11 +371,30 @@ mod tests {
         accept_totp, legacy_mfa_key, legacy_reauth_proof, open, open_stored, recovery_format,
         recovery_hash, seal, seal_format, totp_code, HmacSha1, RecoveryFormat, SealFormat,
     };
-    use aes_gcm::aead::KeyInit as AeadKeyInit;
-    use aes_gcm::Aes256Gcm;
     use hmac::{KeyInit, Mac};
-    use rand_core::OsRng;
     use uuid::Uuid;
+
+    #[test]
+    fn stored_aes256_gcm_fixture_keeps_its_wire_format() {
+        // Independent AES-256-GCM test vector, not a production key or secret.
+        let key = std::array::from_fn(|i| i as u8);
+        let user = Uuid::from_u128(1);
+        let nonce = "000102030405060708090a0b";
+        let ciphertext = concat!(
+            "7630e52ff0d3f523b471a6b982dd4d5bb4eebe044",
+            "5a7770f8d068ddf93b10179950451f6"
+        );
+        let secret = b"12345678901234567890";
+        for stored_nonce in [nonce.to_owned(), super::current_nonce(nonce)] {
+            assert_eq!(
+                open_stored(&key, &key, user, &stored_nonce, ciphertext).unwrap(),
+                secret
+            );
+        }
+        assert!(open(&key, Uuid::from_u128(2), nonce, ciphertext).is_err());
+        assert!(open(&key, user, "00", ciphertext).is_err());
+        assert!(open(&key, user, nonce, "00").is_err());
+    }
 
     #[test]
     fn rfc6238_sha1_vectors() {
@@ -393,7 +416,8 @@ mod tests {
     fn sealed_secret_is_bound_to_the_user_and_codes_do_not_repeat() {
         let mut csrf_material = [0u8; 32];
         getrandom::getrandom(&mut csrf_material).expect("csrf material");
-        let mfa: [u8; 32] = Aes256Gcm::generate_key(&mut OsRng).into();
+        let mut mfa = [0u8; 32];
+        getrandom::getrandom(&mut mfa).expect("mfa material");
         let legacy = legacy_mfa_key(&csrf_material);
         let user = Uuid::new_v4();
         let secret = b"12345678901234567890";
