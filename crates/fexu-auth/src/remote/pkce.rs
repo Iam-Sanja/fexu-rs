@@ -21,9 +21,9 @@ impl PkceVerifier {
 
     pub(super) fn parse(value: String) -> Result<Self, AuthError> {
         if !(43..=128).contains(&value.len())
-            || !value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~'))
+            || !value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~')
+            })
         {
             return Err(AuthError::Validation("oidc verifier invalid".into()));
         }
@@ -51,10 +51,8 @@ mod tests {
 
     #[test]
     fn rfc7636_s256_vector() {
-        let verifier = PkceVerifier::parse(
-            "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into(),
-        )
-        .unwrap();
+        let verifier =
+            PkceVerifier::parse("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk".into()).unwrap();
         assert_eq!(
             verifier.challenge(),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
