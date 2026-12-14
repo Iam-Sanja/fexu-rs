@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add sealed auth migration 0007_oidc_transactions for future OIDC state persistence.
+
 - Add private OIDC authorization material and pending transaction binding; durable consumption remains pending.
 
 - Add private OIDC deployment-pinned provider configuration validation without enabling external login.
