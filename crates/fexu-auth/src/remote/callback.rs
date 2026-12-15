@@ -63,16 +63,14 @@ pub(super) async fn prepare(
 
     // GET is intentional: the cross-site provider redirect has no local
     // form CSRF token. The single-use state binds it to the original cookie.
-    let actor = auth
-        .authenticate_browser_form(headers, method, "")
-        .await?;
+    let actor = auth.authenticate_browser_form(headers, method, "").await?;
     let BrowserActor::Anonymous { session_id } = actor else {
         return Err(AuthError::InvalidCredentials);
     };
     let now = unix_now()?;
     let idle = auth.config.idle_timeout_secs;
-    let pending = transaction_store::consume(&auth.db, config, session_id, state, now, idle)
-        .await?;
+    let pending =
+        transaction_store::consume(&auth.db, config, session_id, state, now, idle).await?;
     Ok(ExchangeInput {
         code: code.to_owned(),
         pending,

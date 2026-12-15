@@ -176,7 +176,10 @@ mod tests {
         let input = left.or(right).unwrap();
         assert_eq!(input.code(), "synthetic+code");
         assert!(input.pending().matches_nonce(nonce));
-        assert_eq!(input.pending().verifier.challenge(), pairs["code_challenge"]);
+        assert_eq!(
+            input.pending().verifier.challenge(),
+            pairs["code_challenge"]
+        );
         let replay = prepare(&auth, &provider, &headers, method, code, state, None);
         assert!(replay.await.is_err());
     }
