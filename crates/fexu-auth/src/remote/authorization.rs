@@ -195,12 +195,9 @@ mod tests {
             "https://identity.example.test/token",
         )
         .unwrap();
-        let request = super::super::token_request::TokenRequest::prepare(
-            &provider,
-            &token_endpoint,
-            input,
-        )
-        .unwrap();
+        let request =
+            super::super::token_request::TokenRequest::prepare(&provider, &token_endpoint, input)
+                .unwrap();
         assert_eq!(request.endpoint(), "https://identity.example.test/token");
         let form: std::collections::BTreeMap<_, _> =
             url::form_urlencoded::parse(request.body().as_bytes()).collect();
