@@ -377,8 +377,8 @@ jobs:
           require_passed() {
             local output
             local status
-            output=$(cargo test "$@" 2>&1)
-            status=$?
+            status=0
+            output=$(cargo test "$@" 2>&1) || status=$?
             printf '%s\n' "$output"
             if [ "$status" -ne 0 ]; then
               exit "$status"

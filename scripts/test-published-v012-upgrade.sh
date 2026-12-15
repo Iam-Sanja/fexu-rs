@@ -237,7 +237,7 @@ plan_output=$("$new_cli" migrate plan 2>&1) || {
 }
 printf '%s\n' "$plan_output"
 if ! grep -Fq 'Migration plan is read-only.' <<<"$plan_output" ||
-   ! grep -Fq 'pending: none' <<<"$plan_output" ||
+   ! grep -Fxq 'pending: Auth:0007_oidc_transactions' <<<"$plan_output" ||
    grep -Fq 'no longer has a readable file' <<<"$plan_output" ||
    grep -Fq 'drift:' <<<"$plan_output"; then
   echo "App-aware plan returned unexpected diagnostics" >&2
@@ -254,7 +254,9 @@ fi
 "$new_cli" generate model Customer --app catalog
 "$new_cli" migrate make add_customer --app catalog
 "$new_cli" migrate up
-"$new_cli" migrate plan
+applied_plan=$("$new_cli" migrate plan)
+printf '%s\n' "$applied_plan"
+grep -Fxq 'pending: none' <<<"$applied_plan"
 "$new_cli" check
 
 sha256sum --check <<<"$historical_migration"
