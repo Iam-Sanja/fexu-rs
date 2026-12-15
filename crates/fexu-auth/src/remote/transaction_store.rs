@@ -163,7 +163,9 @@ mod tests {
         insert(db, &pending, 900).await.unwrap();
         assert!(insert(db, &pending, 900).await.is_err());
         assert!(consume(db, &config, other, &state, 101, 900).await.is_err());
-        assert!(consume(db, &config, session, &state, 700, 900).await.is_err());
+        assert!(consume(db, &config, session, &state, 700, 900)
+            .await
+            .is_err());
         assert!(consume(db, &config, session, &state, 101, 0).await.is_err());
         let (left, right) = tokio::join!(
             consume(db, &config, session, &state, 101, 900),
@@ -173,13 +175,19 @@ mod tests {
         let consumed = left.or(right).unwrap();
         assert!(consumed.matches_nonce(&nonce));
         assert_eq!(consumed.verifier.challenge(), challenge);
-        assert!(consume(db, &config, session, &state, 102, 900).await.is_err());
+        assert!(consume(db, &config, session, &state, 102, 900)
+            .await
+            .is_err());
 
         let material = AuthorizationMaterial::generate(&config, session, 100).unwrap();
         let state = material.state().to_owned();
         insert(db, &material.into_pending(), 900).await.unwrap();
-        crate::store::revoke_anonymous(db, session, 101).await.unwrap();
-        assert!(consume(db, &config, session, &state, 102, 900).await.is_err());
+        crate::store::revoke_anonymous(db, session, 101)
+            .await
+            .unwrap();
+        assert!(consume(db, &config, session, &state, 102, 900)
+            .await
+            .is_err());
         let pending = AuthorizationMaterial::generate(&config, session, 102).unwrap();
         assert!(insert(db, &pending.into_pending(), 900).await.is_err());
     }
