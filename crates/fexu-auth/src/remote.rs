@@ -6,6 +6,7 @@
 mod config;
 mod pkce;
 mod transaction;
+mod transaction_store;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteProtocol {
