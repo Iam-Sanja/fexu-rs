@@ -64,7 +64,11 @@ fn invalid_config() -> AuthError {
     AuthError::Validation("oidc provider configuration invalid".into())
 }
 
-pub(super) fn checked_url(value: &str, _environment: Environment, issuer: bool) -> Result<(), AuthError> {
+pub(super) fn checked_url(
+    value: &str,
+    _environment: Environment,
+    issuer: bool,
+) -> Result<(), AuthError> {
     // Reject parser normalizations that could change the configured identity.
     if value.len() > 4096
         || !value.starts_with("https://")
