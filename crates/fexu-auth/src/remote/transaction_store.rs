@@ -120,6 +120,33 @@ pub(super) async fn consume(
     })
 }
 
+// A maintenance invocation deletes at most 100 expired records. The outer
+// expiry predicate also protects against a concurrent replacement of a row.
+#[allow(dead_code)]
+pub(super) async fn purge_expired(
+    db: &impl ConnectionTrait,
+    now: i64,
+    limit: i64,
+) -> Result<u64, AuthError> {
+    if now < 0 || !(1..=100).contains(&limit) {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let backend = db.get_database_backend();
+    if !matches!(backend, DatabaseBackend::Sqlite | DatabaseBackend::Postgres) {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let sql = "DELETE FROM _fexu_oidc_transactions \
+        WHERE expires_at<=$1 AND state_hash IN \
+        (SELECT state_hash FROM _fexu_oidc_transactions WHERE expires_at<=$1 \
+         ORDER BY expires_at, state_hash LIMIT $2)";
+    let values = [now.into(), limit.into()];
+    let result = db
+        .execute(Statement::from_sql_and_values(backend, sql, values))
+        .await
+        .map_err(|_| AuthError::InvalidCredentials)?;
+    Ok(result.rows_affected())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +217,34 @@ mod tests {
             .is_err());
         let pending = AuthorizationMaterial::generate(&config, session, 102).unwrap();
         assert!(insert(db, &pending.into_pending(), 900).await.is_err());
+        cleanup_contract(db, &config, other).await;
+    }
+
+    async fn cleanup_contract(db: &DatabaseConnection, config: &ProviderConfig, session: Uuid) {
+        // The previous contract left one expired transaction on a revoked
+        // session. Remove it before isolating the batch-boundary checks.
+        assert_eq!(purge_expired(db, 700, 100).await.unwrap(), 1);
+        for now in [100, 101, 102] {
+            let material = AuthorizationMaterial::generate(config, session, now).unwrap();
+            insert(db, &material.into_pending(), 900).await.unwrap();
+        }
+        let live = AuthorizationMaterial::generate(config, session, 103).unwrap();
+        let state = live.state().to_owned();
+        let nonce = live.nonce().to_owned();
+        insert(db, &live.into_pending(), 900).await.unwrap();
+
+        assert!(purge_expired(db, -1, 1).await.is_err());
+        assert!(purge_expired(db, 702, 0).await.is_err());
+        assert!(purge_expired(db, 702, 101).await.is_err());
+        assert_eq!(purge_expired(db, 699, 100).await.unwrap(), 0);
+        assert_eq!(purge_expired(db, 702, 2).await.unwrap(), 2);
+        assert_eq!(purge_expired(db, 702, 2).await.unwrap(), 1);
+        assert_eq!(purge_expired(db, 702, 2).await.unwrap(), 0);
+        let consumed = consume(db, config, session, &state, 702, 900)
+            .await
+            .unwrap();
+        assert!(consumed.matches_nonce(&nonce));
+        assert_eq!(purge_expired(db, 703, 100).await.unwrap(), 0);
     }
 
     #[tokio::test]
