@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-15. Reviewed baseline: `79fa4fb`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-15. Reviewed baseline: `79da5c6`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -157,4 +157,6 @@ PR #387 passed all 14 CI jobs, including the three authorization material tests.
 
 PR #388 passed all 14 CI jobs, including the sealed migration planner test and published upgrade contracts. This slice adds private parameter-bound OIDC transaction insertion and atomic DELETE RETURNING consumption on SQLite/PostgreSQL. Both statements require a non-revoked, unexpired anonymous session within the idle window; the caller must still authenticate the cookie and apply CSRF at start. Consumption binds exact provider, state hash, session and expiry; one successful deletion returns the verifier and nonce hash. Database errors are redacted. Tests cover duplicate insert, wrong session, expired/idle/revoked sessions and concurrent callbacks. No route, token request or login enabled; PR #389 passed all 14 CI jobs.
 
-PR #389 passed all 14 CI jobs, including the SQLite and PostgreSQL OIDC transaction store tests. Private expiry maintenance now deletes at most 100 expired transactions per invocation, ordered by expiry and state hash, with an inclusive expiry boundary and bound parameters. Tests exercise invalid limits, exact expiry, repeated bounded batches and preservation of a still-valid callback. This is a callable internal primitive, not a scheduled cleanup or public endpoint. The future authorization start must integrate cookie authentication, CSRF, cleanup and redirect construction; external login remains disabled. CI pending.
+PR #389 passed all 14 CI jobs, including the SQLite and PostgreSQL OIDC transaction store tests. Private expiry maintenance now deletes at most 100 expired transactions per invocation, ordered by expiry and state hash, with an inclusive expiry boundary and bound parameters. Tests exercise invalid limits, exact expiry, repeated bounded batches and preservation of a still-valid callback. This is a callable internal primitive, not a scheduled cleanup or public endpoint. The future authorization start must integrate cookie authentication, CSRF, cleanup and redirect construction; external login remains disabled. PR #390 passed all 14 CI jobs.
+
+PR #390 passed all 14 CI jobs, including bounded expiry cleanup on SQLite and PostgreSQL. The next private authorization start accepts POST only, uses the existing browser cookie/CSRF guard, requires an anonymous actor, constructs eight encoded authorization parameters from deployment-pinned HTTPS configuration, runs bounded expiry cleanup and persists the transaction before returning a redacted redirect value. The pinned authorization endpoint rejects pre-existing query parameters and fragments. No public route, discovery, network request, token exchange or login is enabled; endpoint provenance must remain deployment-owned. CI pending.

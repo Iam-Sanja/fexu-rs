@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add private OIDC authorization start with existing cookie/CSRF guard and persisted S256 redirect material.
+
 - Add bounded private OIDC transaction expiry cleanup on SQLite and PostgreSQL.
 
 - Add private atomic OIDC transaction consumption and session-bound persistence on SQLite and PostgreSQL.

@@ -3,6 +3,7 @@
 //! Limitations are documented in `docs/auth-threat-model.md`. No method
 //! reports an external login as successful.
 
+mod authorization;
 mod config;
 mod pkce;
 mod transaction;
