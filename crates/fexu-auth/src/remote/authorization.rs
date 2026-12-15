@@ -143,7 +143,7 @@ mod tests {
         assert_eq!(pairs["code_challenge_method"], "S256");
         let state = pairs["state"].as_ref();
         let nonce = pairs["nonce"].as_ref();
-        use crate::remote::callback::prepare;
+        use crate::remote::callback::{prepare, prepare_query};
 
         let missing = HeaderMap::new();
         let code = Some("synthetic+code");
@@ -168,9 +168,18 @@ mod tests {
         let denied = prepare(&auth, &provider, &foreign, method, code, state, None);
         assert!(denied.await.is_err());
 
+        let state_value = state.unwrap();
+        let query = format!("code=synthetic%2Bcode&state={state_value}");
+        let duplicate = format!("{query}&%63ode=other");
+        let denied = prepare_query(&auth, &provider, &headers, method, &duplicate);
+        assert!(denied.await.is_err());
+        let wrong_issuer = format!("{query}&iss=https%3A%2F%2Fother.example.test");
+        let denied = prepare_query(&auth, &provider, &headers, method, &wrong_issuer);
+        assert!(denied.await.is_err());
+        let query = format!("{query}&iss=https%3A%2F%2Fidentity.example.test");
         let (left, right) = tokio::join!(
-            prepare(&auth, &provider, &headers, method, code, state, None),
-            prepare(&auth, &provider, &headers, method, code, state, None),
+            prepare_query(&auth, &provider, &headers, method, &query),
+            prepare_query(&auth, &provider, &headers, method, &query),
         );
         assert_ne!(left.is_ok(), right.is_ok());
         let input = left.or(right).unwrap();
