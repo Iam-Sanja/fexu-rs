@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add strict private OIDC callback query decoding and an early CI Rustfmt gate.
+
 - Add private OIDC callback preflight with cookie-bound atomic state consumption.
 
 - Add private OIDC authorization start with existing cookie/CSRF guard and persisted S256 redirect material.
@@ -12,7 +14,7 @@
 
 - Add sealed auth migration 0007_oidc_transactions for future OIDC state persistence.
 
-- Add private OIDC authorization material and pending transaction binding; durable consumption remains pending.
+- Add private OIDC authorization material and pending transaction binding.
 
 - Add private OIDC deployment-pinned provider configuration validation without enabling external login.
 

@@ -21,9 +21,21 @@ chmod 755 "$work/certs"
 chmod 644 "$work/certs/private.key"
 export FEXU_S3_ACCESS_KEY="$(openssl rand -hex 16)"
 export FEXU_S3_SECRET_KEY="$(openssl rand -hex 24)"
-container="$(docker run -d -p 127.0.0.1::9000 \
+image="ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9"
+# Retry registry downloads only; never retry or hide test failures.
+for attempt in 1 2 3; do
+  if docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image"; then
+    break
+  fi
+  if [[ "$attempt" == 3 ]]; then
+    echo "Failed to pull pinned MinIO image after 3 attempts" >&2
+    exit 1
+  fi
+  sleep "$((attempt * 10))"
+done
+container="$(docker run --pull=never -d -p 127.0.0.1::9000 \
   -e MINIO_ROOT_USER="$FEXU_S3_ACCESS_KEY" -e MINIO_ROOT_PASSWORD="$FEXU_S3_SECRET_KEY" \
-  -v "$work/certs:/certs:ro" ghcr.io/coollabsio/minio:RELEASE.2025-10-15T17-29-55Z@sha256:69b55a1c1c5dc285ce04db96689f5b2102317fc77a50680a1874ca6efd1c87f9 \
+  -v "$work/certs:/certs:ro" "$image" \
   server /data --certs-dir /certs --address :9000)"
 port="$(docker port "$container" 9000/tcp | sed -n 's/^127\.0\.0\.1://p')"
 test -n "$port"

@@ -13,7 +13,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  format:
+    name: Rustfmt preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          toolchain: stable
+          components: rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
   s3_storage:
+    needs: format
     name: S3 storage (optional feature)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -51,6 +67,7 @@ jobs:
           git diff --exit-code -- Cargo.lock
 
   redis_cache:
+    needs: format
     name: Redis cache (optional feature)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -70,6 +87,7 @@ jobs:
           git diff --exit-code -- Cargo.lock
 
   deployment_runtime:
+    needs: format
     name: Docker deployment and recovery
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -84,6 +102,7 @@ jobs:
         run: bash scripts/test-deployment-compose.sh
 
   rust:
+    needs: format
     name: Rust (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -208,6 +227,7 @@ jobs:
         run: powershell -NoProfile -File scripts/cold-start-embedded.ps1
 
   postgres_auth_upgrade:
+    needs: format
     name: Published 0.1.2 PostgreSQL auth and fullstack upgrade
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -253,6 +273,7 @@ jobs:
         run: bash scripts/test-published-v012-fullstack-postgres-upgrade.sh
 
   published_v020_upgrade:
+    needs: format
     name: Published 0.2.0 fullstack upgrade (${{ matrix.backend }})
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -326,6 +347,7 @@ jobs:
         run: bash scripts/test-published-v012-upgrade.sh
 
   postgres:
+    needs: format
     name: PostgreSQL
     # ubuntu-latest is 26.04 and installs a PostgreSQL 18 client. pg_dump then
     # writes SET transaction_timeout, which the postgres:16 service rejects.
@@ -530,6 +552,7 @@ jobs:
           done
 
   browser:
+    needs: format
     name: Browser
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -586,6 +609,7 @@ jobs:
           exit 1
 
   msrv:
+    needs: format
     name: MSRV 1.89 (including tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
