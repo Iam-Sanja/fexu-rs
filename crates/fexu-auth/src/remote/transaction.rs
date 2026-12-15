@@ -1,4 +1,4 @@
-//! Authorization transaction material; persistence and atomic consumption follow separately.
+//! Authorization transaction material for the private durable transaction store.
 
 use super::config::ProviderConfig;
 use super::pkce::PkceVerifier;
@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 const TTL_SECONDS: i64 = 600;
 
-// Internal only until the durable transaction store is available.
+// Internal until remote login is fully implemented.
 #[allow(dead_code)]
 pub(super) struct AuthorizationMaterial {
     state: String,
@@ -87,7 +87,7 @@ impl AuthorizationMaterial {
 
 #[allow(dead_code)]
 impl PendingAuthorization {
-    // This predicate is NOT consumption. The database must later enforce
+    // This predicate is NOT consumption. The durable store must enforce
     // these conditions and consume state in one atomic operation.
     pub(super) fn matches_callback(
         &self,

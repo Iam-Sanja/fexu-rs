@@ -4,6 +4,7 @@
 //! reports an external login as successful.
 
 mod authorization;
+mod callback;
 mod config;
 mod pkce;
 mod transaction;
