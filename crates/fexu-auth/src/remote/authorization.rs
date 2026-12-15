@@ -141,13 +141,13 @@ mod tests {
         assert_eq!(pairs["response_type"], "code");
         assert_eq!(pairs["scope"], "openid");
         assert_eq!(pairs["code_challenge_method"], "S256");
-        let state = pairs["state"].as_ref();
+        let state_value = pairs["state"].as_ref();
         let nonce = pairs["nonce"].as_ref();
         use crate::remote::callback::{prepare, prepare_query};
 
         let missing = HeaderMap::new();
         let code = Some("synthetic+code");
-        let state = Some(state);
+        let state = Some(state_value);
         let method = &Method::GET;
         let denied = prepare(&auth, &provider, &missing, method, code, state, None);
         assert!(denied.await.is_err());
@@ -168,7 +168,6 @@ mod tests {
         let denied = prepare(&auth, &provider, &foreign, method, code, state, None);
         assert!(denied.await.is_err());
 
-        let state_value = state.unwrap();
         let query = format!("code=synthetic%2Bcode&state={state_value}");
         let duplicate = format!("{query}&%63ode=other");
         let denied = prepare_query(&auth, &provider, &headers, method, &duplicate);
