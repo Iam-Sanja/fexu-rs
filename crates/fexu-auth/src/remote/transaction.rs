@@ -18,15 +18,15 @@ pub(super) struct AuthorizationMaterial {
 
 #[allow(dead_code)]
 pub(super) struct PendingAuthorization {
-    state_hash: String,
-    nonce_hash: String,
-    verifier: PkceVerifier,
-    session_id: Uuid,
-    issuer: String,
-    client_id: String,
-    redirect_uri: String,
-    created_at: i64,
-    expires_at: i64,
+    pub(super) state_hash: String,
+    pub(super) nonce_hash: String,
+    pub(super) verifier: PkceVerifier,
+    pub(super) session_id: Uuid,
+    pub(super) issuer: String,
+    pub(super) client_id: String,
+    pub(super) redirect_uri: String,
+    pub(super) created_at: i64,
+    pub(super) expires_at: i64,
 }
 
 fn random_value() -> Result<String, AuthError> {
