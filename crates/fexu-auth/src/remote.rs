@@ -7,6 +7,7 @@ mod authorization;
 mod callback;
 mod config;
 mod pkce;
+mod token_request;
 mod transaction;
 mod transaction_store;
 
