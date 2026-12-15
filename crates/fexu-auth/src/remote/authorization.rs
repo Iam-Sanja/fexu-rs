@@ -96,9 +96,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn start_requires_post_csrf_and_persists_encoded_parameters() {
-        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
+    async fn authorization_contract(db: fexu_db::driver::DatabaseConnection) {
         crate::apply_migrations(&db).await.unwrap();
         let auth = AuthService::new(db, AuthConfig::development());
         let provider = ProviderConfig::new(
@@ -145,18 +143,58 @@ mod tests {
         assert_eq!(pairs["code_challenge_method"], "S256");
         let state = pairs["state"].as_ref();
         let nonce = pairs["nonce"].as_ref();
-        let now = unix_now().unwrap();
-        let pending = transaction_store::consume(
-            &auth.db,
-            &provider,
-            issued.session_id,
-            state,
-            now,
-            auth.config.idle_timeout_secs,
-        )
-        .await
-        .unwrap();
-        assert!(pending.matches_nonce(nonce));
-        assert_eq!(pending.verifier.challenge(), pairs["code_challenge"]);
+        use crate::remote::callback::prepare;
+
+        let missing = HeaderMap::new();
+        let code = Some("synthetic+code");
+        let state = Some(state);
+        let method = &Method::GET;
+        let denied = prepare(&auth, &provider, &missing, method, code, state, None);
+        assert!(denied.await.is_err());
+        let denied = prepare(&auth, &provider, &headers, method, None, state, None);
+        assert!(denied.await.is_err());
+        let denied = prepare(&auth, &provider, &headers, method, code, None, None);
+        assert!(denied.await.is_err());
+        let denied = prepare(&auth, &provider, &headers, method, code, state, Some(""));
+        assert!(denied.await.is_err());
+        let denied = prepare(&auth, &provider, &headers, &Method::POST, code, state, None);
+        assert!(denied.await.is_err());
+
+        let other = auth.ensure_anonymous_session(&missing).await.unwrap();
+        let mut foreign = HeaderMap::new();
+        let cookie = other.cookie.as_deref().unwrap();
+        let pair = cookie.split(';').next().unwrap();
+        foreign.insert(COOKIE, pair.parse().unwrap());
+        let denied = prepare(&auth, &provider, &foreign, method, code, state, None);
+        assert!(denied.await.is_err());
+
+        let (left, right) = tokio::join!(
+            prepare(&auth, &provider, &headers, method, code, state, None),
+            prepare(&auth, &provider, &headers, method, code, state, None),
+        );
+        assert_ne!(left.is_ok(), right.is_ok());
+        let input = left.or(right).unwrap();
+        assert_eq!(input.code(), "synthetic+code");
+        assert!(input.pending().matches_nonce(nonce));
+        assert_eq!(input.pending().verifier.challenge(), pairs["code_challenge"]);
+        let replay = prepare(&auth, &provider, &headers, method, code, state, None);
+        assert!(replay.await.is_err());
+    }
+
+    #[tokio::test]
+    async fn start_requires_post_csrf_and_persists_encoded_parameters() {
+        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
+        authorization_contract(db).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn postgres_oidc_authorization_callback() {
+        let url = std::env::var("DATABASE_URL").unwrap();
+        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+        let db = fexu_db::connect(fixture.url()).await.unwrap();
+        authorization_contract(db.clone()).await;
+        db.close().await.unwrap();
+        fixture.drop_database().await.unwrap();
     }
 }

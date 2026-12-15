@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add private OIDC callback preflight with cookie-bound atomic state consumption.
+
 - Add private OIDC authorization start with existing cookie/CSRF guard and persisted S256 redirect material.
 
 - Add bounded private OIDC transaction expiry cleanup on SQLite and PostgreSQL.
