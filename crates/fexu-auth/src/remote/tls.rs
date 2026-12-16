@@ -67,6 +67,9 @@ pub(super) async fn connect(plan: &ConnectionPlan) -> Result<TlsStream<TcpStream
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote::token_transport::exchange_http;
+    use axum::body::Bytes;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use tokio_rustls::TlsAcceptor;
 
@@ -125,6 +128,70 @@ mod tests {
         assert!(!handshake(trusted.clone(), "https://wrong.example.test/token").await);
         assert!(!handshake(trusted, "https://8.8.8.8/token").await);
         assert!(!handshake(connector().unwrap(), valid).await);
+    }
+
+    async fn tls_http_exchange(client: TlsConnector, endpoint: &str) -> (bool, bool) {
+        let endpoint = Url::parse(endpoint).unwrap();
+        let name = server_name(&endpoint).unwrap();
+        let server = test_acceptor();
+        let (client_io, server_io) = tokio::io::duplex(16 * 1024);
+        let client = async {
+            let Ok(stream) =
+                bounded_handshake(HANDSHAKE_TIMEOUT, client.connect(name, client_io)).await
+            else {
+                return false;
+            };
+            let result = exchange_http(stream, &endpoint, Bytes::from_static(b"code=x")).await;
+            result.is_ok_and(|token| token.as_str() == "a.b.c")
+        };
+        let server = async {
+            let Ok(mut stream) =
+                bounded_handshake(HANDSHAKE_TIMEOUT, server.accept(server_io)).await
+            else {
+                return false;
+            };
+            let mut headers = Vec::new();
+            let mut byte = [0];
+            while !headers.ends_with(b"\r\n\r\n") {
+                if stream.read_exact(&mut byte).await.is_err() {
+                    return false;
+                }
+                headers.push(byte[0]);
+                assert!(headers.len() < 8192);
+            }
+            let headers = String::from_utf8(headers).unwrap().to_ascii_lowercase();
+            assert!(headers.starts_with("post /token http/1.1\r\n"));
+            assert!(headers.contains("host: identity.example.test:8443\r\n"));
+            assert!(headers.contains("content-type: application/x-www-form-urlencoded\r\n"));
+            let mut body = [0; 6];
+            stream.read_exact(&mut body).await.unwrap();
+            assert_eq!(&body, b"code=x");
+            let body = br#"{"id_token":"a.b.c","access_token":"access","token_type":"Bearer"}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+            stream.write_all(body).await.unwrap();
+            stream.flush().await.unwrap();
+            true
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            tokio::join!(client, server)
+        })
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn tls_http_transport_requires_trusted_endpoint_before_post() {
+        let valid = "https://identity.example.test:8443/token";
+        let trusted = connector_with_roots(test_roots()).unwrap();
+        assert_eq!(tls_http_exchange(trusted.clone(), valid).await, (true, true));
+        let wrong = "https://wrong.example.test:8443/token";
+        assert_eq!(tls_http_exchange(trusted, wrong).await, (false, false));
+        let public_roots = connector().unwrap();
+        assert_eq!(tls_http_exchange(public_roots, valid).await, (false, false));
     }
 
     #[test]

@@ -44,7 +44,7 @@ fn post(endpoint: &Url, body: Bytes) -> Result<Request<Full<Bytes>>, AuthError> 
         .map_err(|_| AuthError::InvalidCredentials)
 }
 
-async fn exchange_http<I>(
+pub(super) async fn exchange_http<I>(
     io: I,
     endpoint: &Url,
     body: Bytes,
