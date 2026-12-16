@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add private OIDC TLS handshakes with public trust roots and original endpoint identity verification.
+
 - Establish private OIDC TCP connections only to validated socket addresses under a shared deadline.
 
 - Resolve private OIDC connection plans with a bounded timeout and fail-closed address admission.
