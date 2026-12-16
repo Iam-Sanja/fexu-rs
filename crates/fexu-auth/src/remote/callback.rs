@@ -28,6 +28,10 @@ impl ExchangeInput {
         &self.code
     }
 
+    pub(super) fn into_parts(self) -> (String, PendingAuthorization) {
+        (self.code, self.pending)
+    }
+
     pub(super) fn pending(&self) -> &PendingAuthorization {
         &self.pending
     }

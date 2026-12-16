@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Prepare private public-client OIDC token request forms from consumed callback input, without network access.
+
 - Add strict private OIDC callback query decoding and an early CI Rustfmt gate.
 
 - Add private OIDC callback preflight with cookie-bound atomic state consumption.

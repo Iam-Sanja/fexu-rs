@@ -190,6 +190,26 @@ mod tests {
         );
         let replay = prepare(&auth, &provider, &headers, method, code, state, None);
         assert!(replay.await.is_err());
+
+        let token_endpoint = super::super::token_request::TokenEndpoint::pinned(
+            "https://identity.example.test/token",
+        )
+        .unwrap();
+        let request =
+            super::super::token_request::TokenRequest::prepare(&provider, &token_endpoint, input)
+                .unwrap();
+        assert_eq!(request.endpoint(), "https://identity.example.test/token");
+        let form: std::collections::BTreeMap<_, _> =
+            url::form_urlencoded::parse(request.body().as_bytes()).collect();
+        assert_eq!(form.len(), 5);
+        assert_eq!(form["grant_type"], "authorization_code");
+        assert_eq!(form["code"], "synthetic+code");
+        assert_eq!(form["client_id"], provider.client_id());
+        assert_eq!(form["redirect_uri"], provider.redirect_uri());
+        let verifier =
+            super::super::pkce::PkceVerifier::parse(form["code_verifier"].to_string()).unwrap();
+        assert_eq!(verifier.challenge(), pairs["code_challenge"]);
+        assert_eq!(format!("{request:?}"), "TokenRequest([redacted])");
     }
 
     #[tokio::test]
