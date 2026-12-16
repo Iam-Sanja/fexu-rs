@@ -27,6 +27,10 @@ fn connector() -> Result<TlsConnector, AuthError> {
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    // Match the existing storage/cache ring backend without changing the
+    // locked crypto dependencies. Ring does not provide post-quantum KX.
+    // Revisit this explicit choice when the workspace adopts a PQ provider.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
