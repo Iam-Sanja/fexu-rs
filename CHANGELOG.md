@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Bind private OIDC HTTPS endpoint plans to validated socket addresses before future transport.
+
 - Add a conservative private OIDC provider IP-address admission policy for future pinned transport.
 
 - Add bounded private OIDC token response parsing without retaining access or refresh tokens.
