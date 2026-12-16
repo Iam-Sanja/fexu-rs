@@ -890,6 +890,8 @@ dependencies = [
  "getrandom 0.2.17",
  "hmac",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "rand_core 0.6.4",
  "rustls",
  "serde",
