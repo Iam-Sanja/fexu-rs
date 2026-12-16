@@ -69,8 +69,8 @@ mod tests {
     use super::*;
     use crate::remote::token_transport::exchange_http;
     use axum::body::Bytes;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio_rustls::TlsAcceptor;
 
     // Public, synthetic test fixtures; never use this key or CA in deployment.
@@ -187,7 +187,10 @@ mod tests {
     async fn tls_http_transport_requires_trusted_endpoint_before_post() {
         let valid = "https://identity.example.test:8443/token";
         let trusted = connector_with_roots(test_roots()).unwrap();
-        assert_eq!(tls_http_exchange(trusted.clone(), valid).await, (true, true));
+        assert_eq!(
+            tls_http_exchange(trusted.clone(), valid).await,
+            (true, true)
+        );
         let wrong = "https://wrong.example.test:8443/token";
         assert_eq!(tls_http_exchange(trusted, wrong).await, (false, false));
         let public_roots = connector().unwrap();
