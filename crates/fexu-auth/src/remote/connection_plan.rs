@@ -245,11 +245,9 @@ mod tests {
     async fn connector_uses_only_validated_addresses() {
         let first = "8.8.8.8".parse().unwrap();
         let second = "1.1.1.1".parse().unwrap();
-        let plan = ConnectionPlan::prepare(
-            "https://identity.example.test:8443/token",
-            &[first, second],
-        )
-        .unwrap();
+        let plan =
+            ConnectionPlan::prepare("https://identity.example.test:8443/token", &[first, second])
+                .unwrap();
         let mut attempts = Vec::new();
         let result = plan
             .connect_with(CONNECT_TIMEOUT, |address| {
