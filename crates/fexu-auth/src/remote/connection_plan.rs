@@ -176,10 +176,9 @@ mod tests {
     #[tokio::test]
     async fn resolver_timeout_and_failure_fail_closed() {
         let endpoint = "https://identity.example.test/token";
-        let result = ConnectionPlan::resolve_with(endpoint, Duration::ZERO, |_, _| {
-            std::future::pending()
-        })
-        .await;
+        let result =
+            ConnectionPlan::resolve_with(endpoint, Duration::ZERO, |_, _| std::future::pending())
+                .await;
         assert!(result.is_err());
         let result = ConnectionPlan::resolve_with(endpoint, RESOLVE_TIMEOUT, |_, _| async {
             Err(AuthError::InvalidCredentials)
@@ -190,13 +189,12 @@ mod tests {
 
     #[tokio::test]
     async fn literal_resolution_never_calls_dns() {
-        let plan = ConnectionPlan::resolve_with(
-            "https://8.8.8.8/token",
-            RESOLVE_TIMEOUT,
-            |_, _| async { panic!("literal must not resolve DNS") },
-        )
-        .await
-        .unwrap();
+        let plan =
+            ConnectionPlan::resolve_with("https://8.8.8.8/token", RESOLVE_TIMEOUT, |_, _| async {
+                panic!("literal must not resolve DNS")
+            })
+            .await
+            .unwrap();
         assert_eq!(plan.addresses(), &["8.8.8.8:443".parse().unwrap()]);
         assert!(ConnectionPlan::resolve("https://192.168.1.1/token")
             .await
