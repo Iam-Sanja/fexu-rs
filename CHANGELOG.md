@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add bounded private OIDC token response parsing without retaining access or refresh tokens.
+
 - Prepare private public-client OIDC token request forms from consumed callback input, without network access.
 
 - Add strict private OIDC callback query decoding and an early CI Rustfmt gate.
