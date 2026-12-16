@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise private OIDC TLS certificate trust and hostname rejection using an in-memory test server.
+
 - Add private OIDC TLS handshakes with public trust roots and original endpoint identity verification.
 
 - Establish private OIDC TCP connections only to validated socket addresses under a shared deadline.
