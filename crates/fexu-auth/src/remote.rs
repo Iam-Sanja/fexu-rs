@@ -6,6 +6,7 @@
 mod authorization;
 mod callback;
 mod config;
+mod network_policy;
 mod pkce;
 mod token_request;
 mod token_response;

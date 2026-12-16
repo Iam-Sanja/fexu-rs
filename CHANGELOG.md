@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add a conservative private OIDC provider IP-address admission policy for future pinned transport.
+
 - Add bounded private OIDC token response parsing without retaining access or refresh tokens.
 
 - Prepare private public-client OIDC token request forms from consumed callback input, without network access.
