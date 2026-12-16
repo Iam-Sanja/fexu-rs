@@ -27,6 +27,10 @@ fn connector() -> Result<TlsConnector, AuthError> {
     let roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
+    connector_with_roots(roots)
+}
+
+fn connector_with_roots(roots: rustls::RootCertStore) -> Result<TlsConnector, AuthError> {
     // Match the existing storage/cache ring backend without changing the
     // locked crypto dependencies. Ring does not provide post-quantum KX.
     // Revisit this explicit choice when the workspace adopts a PQ provider.
@@ -63,6 +67,65 @@ pub(super) async fn connect(plan: &ConnectionPlan) -> Result<TlsStream<TcpStream
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+    use tokio_rustls::TlsAcceptor;
+
+    // Public, synthetic test fixtures; never use this key or CA in deployment.
+    fn fixture(hex: &str) -> Vec<u8> {
+        let hex = hex.trim();
+        (0..hex.len())
+            .step_by(2)
+            .map(|index| u8::from_str_radix(&hex[index..index + 2], 16).unwrap())
+            .collect()
+    }
+
+    fn test_acceptor() -> TlsAcceptor {
+        let cert = CertificateDer::from(fixture(include_str!("tls_fixtures/leaf.hex")));
+        let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(fixture(include_str!(
+            "tls_fixtures/key.hex"
+        ))));
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+        TlsAcceptor::from(Arc::new(config))
+    }
+
+    async fn handshake(client: TlsConnector, endpoint: &str) -> bool {
+        let endpoint = Url::parse(endpoint).unwrap();
+        let name = server_name(&endpoint).unwrap();
+        let server = test_acceptor();
+        let (client_io, server_io) = tokio::io::duplex(16 * 1024);
+        let (client_result, server_result) = tokio::join!(
+            bounded_handshake(HANDSHAKE_TIMEOUT, client.connect(name, client_io)),
+            bounded_handshake(HANDSHAKE_TIMEOUT, server.accept(server_io)),
+        );
+        if client_result.is_ok() {
+            assert!(server_result.is_ok());
+        }
+        client_result.is_ok()
+    }
+
+    fn test_roots() -> rustls::RootCertStore {
+        let mut roots = rustls::RootCertStore::empty();
+        let root = CertificateDer::from(fixture(include_str!("tls_fixtures/root.hex")));
+        roots.add(root).unwrap();
+        roots
+    }
+
+    #[tokio::test]
+    async fn certificate_chain_and_hostname_are_checked() {
+        let trusted = connector_with_roots(test_roots()).unwrap();
+        let valid = "https://identity.example.test/token";
+        assert!(handshake(trusted.clone(), valid).await);
+        assert!(!handshake(trusted.clone(), "https://wrong.example.test/token").await);
+        assert!(!handshake(trusted, "https://8.8.8.8/token").await);
+        assert!(!handshake(connector().unwrap(), valid).await);
+    }
 
     #[test]
     fn original_dns_and_ip_identities_are_preserved() {
