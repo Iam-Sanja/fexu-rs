@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Establish private OIDC TCP connections only to validated socket addresses under a shared deadline.
+
 - Resolve private OIDC connection plans with a bounded timeout and fail-closed address admission.
 
 - Bind private OIDC HTTPS endpoint plans to validated socket addresses before future transport.

@@ -1,5 +1,5 @@
 //! Validated connection plans for future provider HTTPS transport.
-//! No DNS resolution, socket connection or HTTP request is performed here.
+//! DNS resolution and direct TCP connection only; no TLS or HTTP request.
 
 use super::config::checked_url;
 use super::network_policy::check_addresses;
@@ -12,6 +12,7 @@ use url::{Host, Url};
 
 const MAX_ADDRESSES: usize = 32;
 const RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[allow(dead_code)]
 pub(super) struct ConnectionPlan {
@@ -104,6 +105,45 @@ impl ConnectionPlan {
             None => return Err(AuthError::InvalidCredentials),
         };
         Self::prepare(endpoint, &addresses)
+    }
+
+    // No hostname is passed to the connector. TLS must still verify the
+    // original endpoint identity before any application bytes are sent.
+    pub(super) async fn connect(&self) -> Result<tokio::net::TcpStream, AuthError> {
+        self.connect_with(CONNECT_TIMEOUT, |address| async move {
+            let stream = tokio::net::TcpStream::connect(address)
+                .await
+                .map_err(|_| AuthError::InvalidCredentials)?;
+            let peer = stream
+                .peer_addr()
+                .map_err(|_| AuthError::InvalidCredentials)?;
+            Ok((stream, peer))
+        })
+        .await
+    }
+
+    async fn connect_with<T, F, Fut>(
+        &self,
+        timeout: Duration,
+        mut connect: F,
+    ) -> Result<T, AuthError>
+    where
+        F: FnMut(SocketAddr) -> Fut,
+        Fut: Future<Output = Result<(T, SocketAddr), AuthError>>,
+    {
+        tokio::time::timeout(timeout, async {
+            for &address in &self.addresses {
+                if let Ok((stream, peer)) = connect(address).await {
+                    if peer != address {
+                        return Err(AuthError::InvalidCredentials);
+                    }
+                    return Ok(stream);
+                }
+            }
+            Err(AuthError::InvalidCredentials)
+        })
+        .await
+        .map_err(|_| AuthError::InvalidCredentials)?
     }
 
     pub(super) fn endpoint(&self) -> &Url {
@@ -199,6 +239,45 @@ mod tests {
         assert!(ConnectionPlan::resolve("https://192.168.1.1/token")
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn connector_uses_only_validated_addresses() {
+        let first = "8.8.8.8".parse().unwrap();
+        let second = "1.1.1.1".parse().unwrap();
+        let plan =
+            ConnectionPlan::prepare("https://identity.example.test:8443/token", &[first, second])
+                .unwrap();
+        let mut attempts = Vec::new();
+        let result = plan
+            .connect_with(CONNECT_TIMEOUT, |address| {
+                attempts.push(address);
+                let result = if address.ip() == first {
+                    Err(AuthError::InvalidCredentials)
+                } else {
+                    Ok((address, address))
+                };
+                std::future::ready(result)
+            })
+            .await
+            .unwrap();
+        assert_eq!(attempts, plan.addresses());
+        assert_eq!(result, SocketAddr::new(second, 8443));
+    }
+
+    #[tokio::test]
+    async fn connector_rejects_wrong_peer_and_timeout() {
+        let ip = "8.8.8.8".parse().unwrap();
+        let plan = ConnectionPlan::prepare("https://8.8.8.8/token", &[ip]).unwrap();
+        let wrong_peer = "1.1.1.1:443".parse().unwrap();
+        let result = plan
+            .connect_with(CONNECT_TIMEOUT, |_| async { Ok(((), wrong_peer)) })
+            .await;
+        assert!(result.is_err());
+        let result = plan
+            .connect_with::<(), _, _>(Duration::ZERO, |_| std::future::pending())
+            .await;
+        assert!(result.is_err());
     }
 
     #[test]
