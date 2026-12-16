@@ -9,6 +9,7 @@ mod config;
 mod connection_plan;
 mod network_policy;
 mod pkce;
+mod tls;
 mod token_request;
 mod token_response;
 mod transaction;
