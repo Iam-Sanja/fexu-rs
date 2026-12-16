@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Resolve private OIDC connection plans with a bounded timeout and fail-closed address admission.
+
 - Bind private OIDC HTTPS endpoint plans to validated socket addresses before future transport.
 
 - Add a conservative private OIDC provider IP-address admission policy for future pinned transport.
