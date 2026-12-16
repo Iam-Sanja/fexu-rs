@@ -8,7 +8,7 @@ use super::transaction::PendingAuthorization;
 use crate::error::AuthError;
 use axum::body::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::{Request, header};
+use hyper::{header, Request};
 use hyper_util::rt::TokioIo;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -44,7 +44,11 @@ fn post(endpoint: &Url, body: Bytes) -> Result<Request<Full<Bytes>>, AuthError> 
         .map_err(|_| AuthError::InvalidCredentials)
 }
 
-async fn exchange_http<I>(io: I, endpoint: &Url, body: Bytes) -> Result<UnverifiedIdToken, AuthError>
+async fn exchange_http<I>(
+    io: I,
+    endpoint: &Url,
+    body: Bytes,
+) -> Result<UnverifiedIdToken, AuthError>
 where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -163,8 +167,10 @@ mod tests {
                 .is_err());
         }
         let oversized = vec![b' '; MAX_RESPONSE_BYTES + 1];
-        assert!(mock_response(response("200 OK", "application/json", &oversized))
-            .await
-            .is_err());
+        assert!(
+            mock_response(response("200 OK", "application/json", &oversized))
+                .await
+                .is_err()
+        );
     }
 }
