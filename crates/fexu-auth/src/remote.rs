@@ -8,6 +8,7 @@ mod callback;
 mod config;
 mod pkce;
 mod token_request;
+mod token_response;
 mod transaction;
 mod transaction_store;
 
