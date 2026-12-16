@@ -72,6 +72,10 @@ impl TokenRequest {
         &self.pending
     }
 
+    pub(super) fn into_pending(self) -> super::transaction::PendingAuthorization {
+        self.pending
+    }
+
     pub(super) fn body(&self) -> &str {
         &self.body
     }
