@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add the sealed private OIDC account-link schema without email-based identity lookup.
+
 - Exercise composed private OIDC provider validation with real signed tokens and negative claims regressions.
 
 - Compose private OIDC discovery, authorization, exchange and claims validation with a serialized provider JWKS cache.
