@@ -53,6 +53,19 @@ where
     I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let request = post(endpoint, body)?;
+    let bytes = request_json(io, request, false).await?;
+    UnverifiedIdToken::parse(200, &bytes)
+}
+
+// Shared bounded response handling for token POST and credential-free JWKS GET.
+pub(super) async fn request_json<I>(
+    io: I,
+    request: Request<Full<Bytes>>,
+    jwks: bool,
+) -> Result<Bytes, AuthError>
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     tokio::time::timeout(HTTP_TIMEOUT, async {
         let (mut sender, connection) = hyper::client::conn::http1::Builder::new()
             .max_buf_size(32 * 1024)
@@ -75,12 +88,12 @@ where
             .next()
             .and_then(|value| value.to_str().ok())
             .ok_or(AuthError::InvalidCredentials)?;
-        if types.next().is_some()
-            || !content_type
-                .split(';')
-                .next()
-                .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"))
-        {
+        let accepted = content_type.split(';').next().is_some_and(|value| {
+            let value = value.trim();
+            value.eq_ignore_ascii_case("application/json")
+                || (jwks && value.eq_ignore_ascii_case("application/jwk-set+json"))
+        });
+        if types.next().is_some() || !accepted {
             return Err(AuthError::InvalidCredentials);
         }
         let body = Limited::new(response.into_body(), MAX_RESPONSE_BYTES)
@@ -88,7 +101,7 @@ where
             .await
             .map_err(|_| AuthError::InvalidCredentials)?
             .to_bytes();
-        UnverifiedIdToken::parse(200, &body)
+        Ok(body)
     })
     .await
     .map_err(|_| AuthError::InvalidCredentials)?
