@@ -14,6 +14,7 @@ mod jwks;
 mod jwks_cache;
 mod jwks_transport;
 mod link_store;
+mod linking;
 mod network_policy;
 mod pkce;
 mod provider;

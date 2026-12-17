@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Prepare distinct authenticated OIDC linking transaction material with local reauthentication.
+
 - Delete OIDC account links atomically when a local account is closed.
 
 - Resolve private OIDC account links by exact issuer and subject for active local users only.
