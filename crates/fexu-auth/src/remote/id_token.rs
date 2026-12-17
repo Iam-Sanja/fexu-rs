@@ -40,7 +40,7 @@ impl std::fmt::Debug for ParsedJws {
     }
 }
 
-fn decode(segment: &str) -> Result<Vec<u8>, AuthError> {
+pub(super) fn decode(segment: &str) -> Result<Vec<u8>, AuthError> {
     if segment.is_empty() {
         return Err(AuthError::InvalidCredentials);
     }
