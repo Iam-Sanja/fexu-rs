@@ -239,6 +239,7 @@ printf '%s\n' "$plan_output"
 if ! grep -Fq 'Migration plan is read-only.' <<<"$plan_output" ||
    ! grep -Fxq 'pending: Auth:0007_oidc_transactions' <<<"$plan_output" ||
    ! grep -Fxq 'pending: Auth:0008_oidc_links' <<<"$plan_output" ||
+   ! grep -Fxq 'pending: Auth:0009_oidc_link_transactions' <<<"$plan_output" ||
    grep -Fq 'no longer has a readable file' <<<"$plan_output" ||
    grep -Fq 'drift:' <<<"$plan_output"; then
   echo "App-aware plan returned unexpected diagnostics" >&2

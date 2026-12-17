@@ -12,8 +12,8 @@ async fn assert_continuity(url: &str) -> Result<(), String> {
     let applied = crate::apply_migrations(&db)
         .await
         .map_err(|error| error.to_string())?;
-    if applied.len() != 8 {
-        return Err(format!("expected eight fresh auth migrations: {applied:?}"));
+    if applied.len() != 9 {
+        return Err(format!("expected nine fresh auth migrations: {applied:?}"));
     }
     let auth = AuthService::new(db.clone(), AuthConfig::development());
     let password = ephemeral_password();

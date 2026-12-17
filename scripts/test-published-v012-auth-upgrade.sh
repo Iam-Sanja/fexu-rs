@@ -75,7 +75,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let token = lines.next().ok_or("missing token")?;
     assert!(lines.next().is_none(), "unexpected fixture content");
     let db = fexu_db::connect(&std::env::var("DATABASE_URL")?).await?;
-    assert_eq!(apply_migrations(&db).await?, vec!["0007_oidc_transactions".to_owned(), "0008_oidc_links".to_owned()], "only the new auth migrations may apply");
+    assert_eq!(apply_migrations(&db).await?, vec!["0007_oidc_transactions".to_owned(), "0008_oidc_links".to_owned(), "0009_oidc_link_transactions".to_owned()], "only the new auth migrations may apply");
     assert!(apply_migrations(&db).await?.is_empty(), "second apply changed history");
     let auth = AuthService::new(db.clone(), AuthConfig::development());
     let restored = auth.authenticate_token(token).await?;

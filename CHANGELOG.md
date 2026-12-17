@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add a sealed separate schema for authenticated OIDC linking transactions.
+
 - Prepare distinct authenticated OIDC linking transaction material with local reauthentication.
 
 - Delete OIDC account links atomically when a local account is closed.
