@@ -21,7 +21,7 @@ async fn readiness_reports_auth_jobs_and_an_absent_app_without_migrating() {
     )
     .await
     .unwrap();
-    assert!(report.pending_auth() >= 8, "{:?}", report.auth.lines);
+    assert!(report.pending_auth() >= 9, "{:?}", report.auth.lines);
     assert_eq!(report.pending_jobs(), 2);
     assert_eq!(report.pending_app(), 0);
     assert!(
@@ -88,7 +88,7 @@ async fn exercise(url: &str) -> Result<(), String> {
     let auth_files = fexu::auth::embedded_migrations().map_err(|error| error.to_string())?;
     let jobs_files = fexu::jobs::embedded_migrations()
         .map_err(|error| format!("{} {}", error.code(), error.detail()))?;
-    if auth_files.len() != 8 || jobs_files.len() != 2 {
+    if auth_files.len() != 9 || jobs_files.len() != 2 {
         return Err(format!(
             "embedded package size auth={} jobs={}",
             auth_files.len(),
@@ -140,7 +140,7 @@ async fn exercise(url: &str) -> Result<(), String> {
     )
     .await
     .map_err(|error| error.0)?;
-    if ready.pending_auth() < 8 || ready.pending_jobs() != 2 || ready.pending_app() != 0 {
+    if ready.pending_auth() < 9 || ready.pending_jobs() != 2 || ready.pending_app() != 0 {
         return Err(format!(
             "fresh readiness was not pending auth/jobs with an empty app: {ready:?}"
         ));
@@ -179,9 +179,9 @@ async fn exercise(url: &str) -> Result<(), String> {
     let auth_applied = fexu::auth::apply_migrations(&db)
         .await
         .map_err(|error| error.to_string())?;
-    if auth_applied.len() != 8 {
+    if auth_applied.len() != 9 {
         return Err(format!(
-            "expected 8 auth migrations, applied {auth_applied:?}"
+            "expected 9 auth migrations, applied {auth_applied:?}"
         ));
     }
     let jobs_applied = fexu::jobs::apply_migrations(&db)
@@ -519,6 +519,7 @@ async fn partial_prefix(url: &str) -> Result<(), String> {
             || conflict.contains("operation_id")
             || conflict.contains("_fexu_login_challenges")
             || conflict.contains("_fexu_oidc_links")
+            || conflict.contains("_fexu_oidc_link_transactions")
     }) {
         return Err(format!(
             "partial auth required an object from a later migration: {report:?}"
