@@ -15,6 +15,7 @@ mod jwks_cache;
 mod jwks_transport;
 mod network_policy;
 mod pkce;
+mod provider;
 mod signature;
 mod tls;
 mod token_request;
