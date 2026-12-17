@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Bound the private OIDC JWKS cache lifetime and unknown-key refresh attempts.
+
 - Retrieve private OIDC JWKS over the bounded verified HTTPS transport.
 
 - Validate private OIDC signature-verified claims against the consumed authorization transaction.

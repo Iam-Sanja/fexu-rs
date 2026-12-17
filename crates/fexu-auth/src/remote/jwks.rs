@@ -77,6 +77,10 @@ impl Jwks {
         })
     }
 
+    pub(super) fn contains_kid(&self, kid: &str) -> bool {
+        self.keys.iter().any(|key| key.kid.as_deref() == Some(kid))
+    }
+
     pub(super) fn select(&self, token: &ParsedJws) -> Result<VerificationKey, AuthError> {
         self.select_key(token.kid(), token.algorithm())
     }
