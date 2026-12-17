@@ -13,6 +13,7 @@ mod id_token;
 mod jwks;
 mod jwks_cache;
 mod jwks_transport;
+mod link_store;
 mod network_policy;
 mod pkce;
 mod provider;

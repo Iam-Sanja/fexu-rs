@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Resolve private OIDC account links by exact issuer and subject for active local users only.
+
 - Add the sealed private OIDC account-link schema without email-based identity lookup.
 
 - Exercise composed private OIDC provider validation with real signed tokens and negative claims regressions.
