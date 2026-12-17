@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add strict private OIDC compact JWS framing and protected-header admission before signature verification.
+
 - Test the composed private OIDC TLS and HTTP token transport without external networking.
 
 - Add a bounded private OIDC HTTP token exchange over verified TLS.
