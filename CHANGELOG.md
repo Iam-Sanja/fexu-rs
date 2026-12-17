@@ -2,6 +2,10 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add opt-in native admin related-record presence filters with scoped child visibility (#405).
+
+- Admit bounded OIDC JWKS documents and select compatible public verification keys by exact kid.
+
 - Add opt-in Admin list filters for the presence or absence of readable related records.
 
 - Add strict private OIDC compact JWS framing and protected-header admission before signature verification.

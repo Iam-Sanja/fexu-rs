@@ -8,6 +8,7 @@ mod callback;
 mod config;
 mod connection_plan;
 mod id_token;
+mod jwks;
 mod network_policy;
 mod pkce;
 mod tls;
