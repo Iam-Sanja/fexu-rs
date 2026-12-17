@@ -894,6 +894,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rand_core 0.6.4",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

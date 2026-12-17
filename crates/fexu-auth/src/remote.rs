@@ -11,6 +11,7 @@ mod id_token;
 mod jwks;
 mod network_policy;
 mod pkce;
+mod signature;
 mod tls;
 mod token_request;
 mod token_response;
