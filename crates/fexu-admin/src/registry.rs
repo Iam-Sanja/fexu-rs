@@ -491,6 +491,31 @@ impl AdminRegistry {
                 ));
             };
             filters::check_filter(filter, Some(model.meta()), Some(model.columns()))?;
+            if let filters::FilterKind::RelationExists {
+                child_key,
+                foreign_key,
+                ..
+            } = filter.kind
+            {
+                let child = self.find(child_key).ok_or_else(|| {
+                    ExtensionError::new(
+                        "extension.filter",
+                        "The relation filter child model is not registered.",
+                    )
+                })?;
+                let parent_id = model.columns().iter().find(|column| column.name == "id");
+                if !child.columns().iter().any(|column| {
+                    column.name == foreign_key
+                        && column.foreign_table == Some(model.descriptor().table)
+                        && column.foreign_column.unwrap_or("id") == "id"
+                        && parent_id.is_some_and(|parent| parent.kind == column.kind)
+                }) {
+                    return Err(ExtensionError::new(
+                        "extension.filter",
+                        "The relation filter must use a child foreign key to the parent id.",
+                    ));
+                }
+            }
         }
         for widget in &self.widgets {
             let model = self

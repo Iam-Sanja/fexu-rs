@@ -23,7 +23,7 @@ use axum::Router;
 use fexu_auth::{AppState, AuthConfig, AuthError, AuthUser, CookieSameSite};
 use fexu_core::{ColumnKind, ColumnSpec, FexuError};
 use fexu_db::driver::{TransactionTrait, Value as DbValue};
-use fexu_db::{date_buckets, delete_record, get_record, query_labels, update_record};
+use fexu_db::{delete_record, get_record, query_labels, update_record};
 use fexu_forms::{
     bind_posted_contracts, reject_unknown, require_confirmation, required_bool, required_text,
     FormValues, TextSpec,
@@ -4445,12 +4445,13 @@ async fn model_list(
             .await;
         }
     };
-    let filters = match filters_from(
+    let filters = match crate::http::parse_filters(
         raw.as_deref().unwrap_or(""),
         model.columns(),
         &registry,
         model.meta(),
         registry.filters(),
+        true,
     ) {
         Ok(filters) => filters,
         Err(_) => {
@@ -4467,6 +4468,38 @@ async fn model_list(
             .await
         }
     };
+    let mut relations = Vec::new();
+    for (filter, negated) in &filters.relations {
+        let crate::filters::FilterKind::RelationExists {
+            child_key,
+            foreign_key,
+            predicate,
+        } = filter.kind
+        else {
+            continue;
+        };
+        let Some(child) = readable_filter_child(&state, &registry, &user, child_key).await else {
+            return error_page(
+                &state,
+                &headers,
+                &registry,
+                &locale,
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                true,
+                &user.email,
+            )
+            .await;
+        };
+        relations.push(fexu_db::RelationFilter::has_child(
+            child.descriptor().table,
+            child.columns(),
+            foreign_key,
+            predicate(),
+            access_scope(child, &user, false),
+            *negated,
+        ));
+    }
     let filter_refs: Vec<(&str, DbValue)> = filters
         .equals
         .iter()
@@ -4501,6 +4534,7 @@ async fn model_list(
         &search_columns,
         (!query.is_empty()).then_some(query.as_str()),
         &filter_refs,
+        &relations,
         &scope,
         &format!("/admin/models/{model_key}"),
     )
@@ -4524,20 +4558,42 @@ async fn model_list(
     let page_size = u64::from(registry.per_page_of(model.meta()).clamp(1, 100));
     let mut list_bounds = navigation.bounds.clone();
     list_bounds.extend(filters.bounds);
-    let listed = model
-        .page(
+    let listed = if relations.is_empty() {
+        model
+            .page(
+                &state.db,
+                &search_columns,
+                (!query.is_empty()).then_some(query.as_str()),
+                &sort,
+                descending,
+                &filter_refs,
+                &list_bounds,
+                u64::from(page_number - 1) * page_size,
+                page_size,
+                &scope,
+            )
+            .await
+    } else {
+        fexu_db::query_admin_page_with_relations(
             &state.db,
-            &search_columns,
-            (!query.is_empty()).then_some(query.as_str()),
-            &sort,
-            descending,
-            &filter_refs,
-            &list_bounds,
-            u64::from(page_number - 1) * page_size,
-            page_size,
-            &scope,
+            model.descriptor().table,
+            model.columns(),
+            fexu_db::AdminPageRequest {
+                search_columns: &search_columns,
+                search: (!query.is_empty()).then_some(query.as_str()),
+                sort_column: &sort,
+                descending,
+                equal_filters: &filter_refs,
+                bounds: &list_bounds,
+                offset: u64::from(page_number - 1) * page_size,
+                limit: page_size,
+                scope: &scope,
+            },
+            &relations,
         )
-        .await;
+        .await
+        .map(|page| (page.rows, page.has_more, page.total))
+    };
     let (mut rows, has_more, total) = match listed {
         Ok(value) => value,
         Err(_) => {
@@ -8681,6 +8737,19 @@ fn choice_rows(options: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
+async fn readable_filter_child<'a>(
+    state: &AppState,
+    registry: &'a AdminRegistry,
+    user: &AuthUser,
+    child_key: &str,
+) -> Option<&'a dyn ManagedModel> {
+    let child = registry.find(child_key)?.as_ref();
+    if list_blocked(child) || gate(state, registry, user, child, "read").await.is_err() {
+        return None;
+    }
+    Some(child)
+}
+
 async fn filter_inputs(
     locale: &str,
     registry: &AdminRegistry,
@@ -8786,6 +8855,13 @@ async fn filter_inputs(
             .cloned()
             .unwrap_or_default();
         let (kind, options) = match &filter.kind {
+            crate::filters::FilterKind::RelationExists { child_key, .. } => {
+                if readable_filter_child(state, registry, user, child_key).await.is_none() { continue; }
+                ("choice", json!([
+                    {"id":"present","label":if locale == "de" {"Vorhanden"} else {"Present"}},
+                    {"id":"missing","label":if locale == "de" {"Fehlt"} else {"Missing"}}
+                ]))
+            }
             crate::filters::FilterKind::Choice { options, .. } => (
                 "choice",
                 Value::Array(
@@ -13049,6 +13125,7 @@ async fn date_navigation(
     search_columns: &[&str],
     search: Option<&str>,
     filters: &[(&str, DbValue)],
+    relations: &[fexu_db::RelationFilter],
     scope: &fexu_core::QueryScope,
     list_path: &str,
 ) -> Result<DateNavigation, ()> {
@@ -13099,7 +13176,7 @@ async fn date_navigation(
     let buckets = if width == 0 {
         Vec::new()
     } else {
-        date_buckets(
+        fexu_db::date_buckets_with_relations(
             &state.db,
             model.descriptor().table,
             model.columns(),
@@ -13110,6 +13187,7 @@ async fn date_navigation(
             filters,
             &bounds,
             scope,
+            relations,
         )
         .await
         .map_err(|_| ())?

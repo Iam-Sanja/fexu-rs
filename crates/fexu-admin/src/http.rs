@@ -965,6 +965,7 @@ pub(crate) fn reject_locked(
 
 pub(crate) struct ParsedFilters {
     pub equals: Vec<(&'static str, DbValue)>,
+    pub relations: Vec<(crate::filters::AdminFilter, bool)>,
     pub bounds: Vec<(&'static str, bool, DbValue)>,
 }
 
@@ -975,8 +976,20 @@ pub(crate) fn filters_from(
     meta: &AdminModelMeta,
     custom: &[crate::filters::AdminFilter],
 ) -> Result<ParsedFilters, String> {
+    parse_filters(raw, columns, registry, meta, custom, false)
+}
+
+pub(crate) fn parse_filters(
+    raw: &str,
+    columns: &[ColumnSpec],
+    registry: &AdminRegistry,
+    meta: &AdminModelMeta,
+    custom: &[crate::filters::AdminFilter],
+    allow_relation: bool,
+) -> Result<ParsedFilters, String> {
     let fields = registry.field_slice(meta);
     let mut equals = Vec::new();
+    let mut relations = Vec::new();
     let mut ranges: HashMap<&'static str, (Option<String>, Option<String>)> = HashMap::new();
     for pair in raw.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
@@ -1015,7 +1028,22 @@ pub(crate) fn filters_from(
             if value.is_empty() {
                 continue;
             }
-            equals.push(filter.bind(columns, &value)?);
+            if matches!(
+                filter.kind,
+                crate::filters::FilterKind::RelationExists { .. }
+            ) {
+                if !allow_relation {
+                    return Err("relation filter is only available in the native list".into());
+                }
+                let negated = match value.as_str() {
+                    "present" => false,
+                    "missing" => true,
+                    _ => return Err("relation value is not allowed".into()),
+                };
+                relations.push((filter.clone(), negated));
+            } else {
+                equals.push(filter.bind(columns, &value)?);
+            }
             continue;
         }
         let Some(meta_field) = fields.iter().find(|candidate| candidate.name == field_name) else {
@@ -1053,7 +1081,11 @@ pub(crate) fn filters_from(
             to.as_deref(),
         )?);
     }
-    Ok(ParsedFilters { equals, bounds })
+    Ok(ParsedFilters {
+        equals,
+        bounds,
+        relations,
+    })
 }
 
 fn range_edge(field: &str) -> Option<(&str, bool)> {

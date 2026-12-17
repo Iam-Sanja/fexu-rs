@@ -446,13 +446,34 @@ enum RelationLink {
 }
 
 #[derive(Debug, Clone)]
-struct RelationFilter {
+pub struct RelationFilter {
     table: &'static str,
     columns: &'static [ColumnSpec],
     link: RelationLink,
     predicate: Predicate,
     scope: QueryScope,
     negated: bool,
+}
+
+impl RelationFilter {
+    /// Build a related-child existence predicate from registered model metadata.
+    pub fn has_child(
+        table: &'static str,
+        columns: &'static [ColumnSpec],
+        foreign_key: &'static str,
+        predicate: Predicate,
+        scope: QueryScope,
+        negated: bool,
+    ) -> Self {
+        Self {
+            table,
+            columns,
+            link: RelationLink::Has { foreign_key },
+            predicate,
+            scope,
+            negated,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1179,7 +1200,13 @@ impl<M> Select<M> {
         }
         let mut filter = predicate_expr(columns, &self.predicate, backend, None)?;
         for (index, relation) in self.relations.iter().enumerate() {
-            let exists = relation_expr::<M>(relation, index, backend)?;
+            let exists = relation_expr(
+                M::descriptor().table,
+                M::columns(),
+                relation,
+                index,
+                backend,
+            )?;
             filter = Some(match filter {
                 Some(current) => current.and(exists),
                 None => exists,
@@ -1253,7 +1280,13 @@ impl<M> Select<M> {
         let columns = M::columns();
         let mut filter = predicate_expr(columns, &self.predicate, backend, None)?;
         for (index, relation) in self.relations.iter().enumerate() {
-            let exists = relation_expr::<M>(relation, index, backend)?;
+            let exists = relation_expr(
+                M::descriptor().table,
+                M::columns(),
+                relation,
+                index,
+                backend,
+            )?;
             filter = Some(match filter {
                 Some(current) => current.and(exists),
                 None => exists,
@@ -1644,7 +1677,9 @@ fn qualified_col(qualifier: Option<&str>, name: &str) -> SimpleExpr {
     }
 }
 
-fn relation_expr<M: FexuModel>(
+pub(crate) fn relation_expr(
+    parent: &str,
+    parent_columns: &[ColumnSpec],
     relation: &RelationFilter,
     index: usize,
     backend: DatabaseBackend,
@@ -1655,9 +1690,8 @@ fn relation_expr<M: FexuModel>(
             relation.table
         )));
     }
-    let parent = M::descriptor().table;
     let alias = format!("fexu_related_{index}");
-    let link = link_condition::<M>(relation, parent, &alias)?;
+    let link = link_condition(relation, parent, parent_columns, &alias)?;
     let mut query = Query::select();
     query
         .expr(Expr::val(1))
@@ -1679,14 +1713,15 @@ fn relation_expr<M: FexuModel>(
     })
 }
 
-fn link_condition<M: FexuModel>(
+fn link_condition(
     relation: &RelationFilter,
     parent: &str,
+    parent_columns: &[ColumnSpec],
     alias: &str,
 ) -> Result<SimpleExpr, FexuError> {
     match relation.link {
         RelationLink::ForeignKey { column } => {
-            let parent_column = lookup(M::columns(), column)?;
+            let parent_column = lookup(parent_columns, column)?;
             let related_id = lookup(relation.columns, "id")?;
             if parent_column.foreign_table != Some(relation.table)
                 || parent_column.kind != related_id.kind
@@ -1703,7 +1738,7 @@ fn link_condition<M: FexuModel>(
         }
         RelationLink::Has { foreign_key } => {
             let child_column = lookup(relation.columns, foreign_key)?;
-            let parent_id = lookup(M::columns(), "id")?;
+            let parent_id = lookup(parent_columns, "id")?;
             if child_column.foreign_table != Some(parent) || child_column.kind != parent_id.kind {
                 return Err(FexuError::Validation(format!(
                     "column {foreign_key} is not a foreign key to {parent}"
@@ -1722,7 +1757,7 @@ fn link_condition<M: FexuModel>(
                     "many-to-many link is not available".into(),
                 ));
             }
-            let parent_id = lookup(M::columns(), "id")?;
+            let parent_id = lookup(parent_columns, "id")?;
             let child_id = lookup(relation.columns, "id")?;
             if parent_id.kind != ColumnKind::Uuid || child_id.kind != ColumnKind::Uuid {
                 return Err(FexuError::Validation(
