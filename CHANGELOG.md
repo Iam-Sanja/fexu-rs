@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise composed private OIDC provider validation with real signed tokens and negative claims regressions.
+
 - Compose private OIDC discovery, authorization, exchange and claims validation with a serialized provider JWKS cache.
 
 - Retrieve private OIDC discovery metadata from the configured issuer over bounded verified HTTPS.

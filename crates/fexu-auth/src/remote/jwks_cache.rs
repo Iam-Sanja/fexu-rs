@@ -32,6 +32,13 @@ impl JwksCache {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn seed_test_document(&mut self, keys: Jwks) {
+        let now = Instant::now();
+        self.state.document = Some((now, keys));
+        self.state.last_attempt = Some(now);
+    }
+
     pub(super) async fn verify(
         &mut self,
         token: &ParsedJws,
