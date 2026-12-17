@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Persist and atomically consume authenticated OIDC linking transactions with live session ownership checks.
+
 - Add a sealed separate schema for authenticated OIDC linking transactions.
 
 - Prepare distinct authenticated OIDC linking transaction material with local reauthentication.
