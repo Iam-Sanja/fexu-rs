@@ -126,10 +126,13 @@ impl Provider {
 mod tests {
     use super::*;
     use crate::config::Environment;
+    use crate::remote::jwks::Jwks;
     use crate::remote::token_response::UnverifiedIdToken;
     use crate::remote::transaction::AuthorizationMaterial;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-    use serde_json::json;
+    use ring::rand::SystemRandom;
+    use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+    use serde_json::{json, Value};
 
     fn config(client: &str) -> ProviderConfig {
         ProviderConfig::new(
@@ -188,5 +191,109 @@ mod tests {
             assert!(rejected.is_err());
         }
         assert_eq!(format!("{provider:?}"), "Provider([redacted])");
+    }
+
+    fn signing_key(rng: &SystemRandom) -> EcdsaKeyPair {
+        let alg = &ECDSA_P256_SHA256_FIXED_SIGNING;
+        let bytes = EcdsaKeyPair::generate_pkcs8(alg, rng).unwrap();
+        EcdsaKeyPair::from_pkcs8(alg, bytes.as_ref(), rng).unwrap()
+    }
+
+    fn jwks(key: &EcdsaKeyPair) -> Jwks {
+        let point = key.public_key().as_ref();
+        let body = json!({
+            "keys": [{
+                "kid": "test",
+                "kty": "EC",
+                "alg": "ES256",
+                "crv": "P-256",
+                "x": URL_SAFE_NO_PAD.encode(&point[1..33]),
+                "y": URL_SAFE_NO_PAD.encode(&point[33..65])
+            }]
+        });
+        Jwks::parse(body.to_string().as_bytes()).unwrap()
+    }
+
+    fn signed_result(
+        key: &EcdsaKeyPair,
+        rng: &SystemRandom,
+        change: impl FnOnce(&mut Value),
+        tamper: bool,
+    ) -> ExchangeResult {
+        let now = unix_now().unwrap();
+        let material =
+            AuthorizationMaterial::generate(&config("client"), Uuid::new_v4(), now).unwrap();
+        let mut claims = json!({
+            "iss": config("client").issuer(),
+            "aud": "client",
+            "iat": now,
+            "exp": now + 300,
+            "nonce": material.nonce(),
+            "sub": "fixture-subject"
+        });
+        change(&mut claims);
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES256","kid":"test"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(claims.to_string());
+        let input = format!("{header}.{payload}");
+        let signed = key.sign(rng, input.as_bytes()).unwrap();
+        let mut signature = signed.as_ref().to_vec();
+        if tamper {
+            signature[0] ^= 1;
+        }
+        let response = json!({
+            "id_token": format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature)),
+            "access_token": "fixture",
+            "token_type": "Bearer"
+        });
+        ExchangeResult {
+            token: UnverifiedIdToken::parse(200, response.to_string().as_bytes()).unwrap(),
+            pending: material.into_pending(),
+        }
+    }
+
+    #[tokio::test]
+    async fn signed_claims_reach_only_the_bound_callback_result() {
+        let provider = provider();
+        let rng = SystemRandom::new();
+        let key = signing_key(&rng);
+        provider.cache.lock().await.seed_test_document(jwks(&key));
+        let result = signed_result(&key, &rng, |_| {}, false);
+        let session = result.pending.session_id;
+        let accepted = provider.validate(result).await.unwrap();
+        assert_eq!(accepted.anonymous_session_id, session);
+        assert_eq!(accepted.claims.subject, "fixture-subject");
+        assert_eq!(accepted.claims.issuer, config("client").issuer());
+        assert_eq!(format!("{accepted:?}"), "CallbackClaims([redacted])");
+    }
+
+    #[tokio::test]
+    async fn signed_but_invalid_claims_and_forged_tokens_fail_closed() {
+        let provider = provider();
+        let rng = SystemRandom::new();
+        let key = signing_key(&rng);
+        provider.cache.lock().await.seed_test_document(jwks(&key));
+        for (field, value) in [
+            ("iss", json!("https://other.example.test")),
+            ("aud", json!("other")),
+            ("nonce", json!("wrong")),
+            ("exp", json!(1)),
+        ] {
+            let result = signed_result(&key, &rng, |claims| claims[field] = value, false);
+            assert!(provider.validate(result).await.is_err(), "{field}");
+        }
+        let missing = signed_result(
+            &key,
+            &rng,
+            |claims| {
+                claims.as_object_mut().unwrap().remove("nonce");
+            },
+            false,
+        );
+        assert!(provider.validate(missing).await.is_err());
+        let forged = signed_result(&key, &rng, |_| {}, true);
+        assert!(provider.validate(forged).await.is_err());
+        let wrong = signing_key(&rng);
+        let result = signed_result(&wrong, &rng, |_| {}, false);
+        assert!(provider.validate(result).await.is_err());
     }
 }
