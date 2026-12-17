@@ -113,7 +113,7 @@ async fn initialize(db: &DatabaseConnection) -> BTreeSet<String> {
     ] {
         assert!(names.contains(name), "missing table: {name}");
     }
-    assert_eq!(names.len(), 26, "unexpected table in disposable database");
+    assert_eq!(names.len(), 27, "unexpected table in disposable database");
     assert!(!names.iter().any(|name| retired_brand(name)));
     assert!(fexu::auth::apply_migrations(db).await.unwrap().is_empty());
     assert!(fexu::jobs::apply_migrations(db).await.unwrap().is_empty());
