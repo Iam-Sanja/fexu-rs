@@ -8,6 +8,7 @@ mod callback;
 mod claims;
 mod config;
 mod connection_plan;
+mod discovery;
 mod id_token;
 mod jwks;
 mod jwks_cache;

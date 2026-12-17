@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Admit bounded private OIDC discovery metadata with exact issuer and restricted endpoint provenance.
+
 - Bound the private OIDC JWKS cache lifetime and unknown-key refresh attempts.
 
 - Retrieve private OIDC JWKS over the bounded verified HTTPS transport.
