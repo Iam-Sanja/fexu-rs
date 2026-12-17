@@ -4,6 +4,8 @@
 
 - Add opt-in Admin list filters for the presence or absence of readable related records.
 
+- Add strict private OIDC compact JWS framing and protected-header admission before signature verification.
+
 - Test the composed private OIDC TLS and HTTP token transport without external networking.
 
 - Add a bounded private OIDC HTTP token exchange over verified TLS.
