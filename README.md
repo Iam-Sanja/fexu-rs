@@ -132,6 +132,8 @@ Argon2id password hashing, staff/superuser flags, role and permission tables, co
 
 Server-rendered Axum + Tera admin for registered models: lists, filters, CRUD, relation pickers, session flash, audit hooks. No separate Node admin bundle. See [admin](docs/admin.md).
 
+**Development preview:** The native admin can opt in to [filters for related records](docs/admin-custom-filters.md#related-records), such as listing articles without a published French translation. This is not included in the published 0.2.0 release.
+
 ## Project layout and CLI
 
 Typical generated **fullstack** project: `fexu.toml`, `Cargo.toml`, `apps/*/models`, `migrations/`, `src/`, `templates/`. Commands: `fexu new`, `new app`, `generate model`, `migrate`, `admin`, `dev`, `worker`, `doctor`, `check`, `upgrade`. Reference: [CLI](docs/cli.md) · [manual CLI](manual/reference/cli.md).
