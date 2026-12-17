@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Validate private OIDC signature-verified claims against the consumed authorization transaction.
+
 - Verify private OIDC RS256 and ES256 signatures before identity claims are interpreted.
 
 - Add opt-in native admin related-record presence filters with scoped child visibility (#405).

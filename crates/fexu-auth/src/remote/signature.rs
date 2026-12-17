@@ -43,6 +43,11 @@ impl SignatureVerifiedPayload {
         Ok(Self(token.payload().to_vec()))
     }
 
+    #[cfg(test)]
+    pub(super) fn test_payload(bytes: &[u8]) -> Self {
+        Self(bytes.to_vec())
+    }
+
     pub(super) fn as_bytes(&self) -> &[u8] {
         &self.0
     }
