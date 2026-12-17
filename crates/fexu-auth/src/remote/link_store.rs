@@ -128,6 +128,37 @@ mod tests {
         assert!(!local.is_staff);
         assert!(!local.is_superuser);
         assert_eq!(local.email, subject);
+
+        // A disabled user can be reactivated locally, but closing the account
+        // must remove links permanently, not merely hide them while disabled.
+        crate::store::set_active(db, first.id, true, 102)
+            .await
+            .unwrap();
+        let another = claims(issuer, "another-subject");
+        assert!(seed(db, first.id, issuer, "another-subject").await);
+        let issued = auth
+            .login("first@example.test", &password, "oidc-close")
+            .await
+            .unwrap();
+        let actor = auth.authenticate_token(&issued.token).await.unwrap();
+        let wrong = Uuid::new_v4().simple().to_string();
+        assert!(auth.close_account(&actor, &wrong).await.is_err());
+        assert_eq!(resolve(db, &identity).await.unwrap(), first.id);
+        assert_eq!(resolve(db, &another).await.unwrap(), first.id);
+        auth.close_account(&actor, &password).await.unwrap();
+        assert!(auth.authenticate_token(&issued.token).await.is_err());
+        let closed = crate::store::find_user_by_id(db, first.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!closed.is_active);
+        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
+        crate::store::set_active(db, first.id, true, 103)
+            .await
+            .unwrap();
+        assert!(resolve(db, &identity).await.is_err());
+        assert!(resolve(db, &another).await.is_err());
+        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
     }
 
     #[tokio::test]

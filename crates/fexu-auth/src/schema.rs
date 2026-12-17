@@ -26,8 +26,7 @@ pub const RECOVERY_CODES: &str = "_fexu_recovery_codes";
 pub const LOGIN_CHALLENGES: &str = "_fexu_login_challenges";
 #[cfg(test)]
 const OIDC_TRANSACTIONS: &str = "_fexu_oidc_transactions";
-#[cfg(test)]
-const OIDC_LINKS: &str = "_fexu_oidc_links";
+pub(crate) const OIDC_LINKS: &str = "_fexu_oidc_links";
 
 pub fn migrations_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations")
