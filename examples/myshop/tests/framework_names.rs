@@ -46,13 +46,13 @@ async fn initialize(db: &DatabaseConnection) -> BTreeSet<String> {
     )
     .await
     .unwrap();
-    assert_eq!(before.pending_auth(), 7);
+    assert_eq!(before.pending_auth(), 8);
     assert_eq!(before.pending_jobs(), 2);
     assert_eq!(before.pending_app(), 6);
     assert!(!before.has_error());
     assert!(tables(db).await.is_empty(), "readiness must not write");
 
-    assert_eq!(fexu::auth::apply_migrations(db).await.unwrap().len(), 7);
+    assert_eq!(fexu::auth::apply_migrations(db).await.unwrap().len(), 8);
     assert_eq!(fexu::jobs::apply_migrations(db).await.unwrap().len(), 2);
     assert_eq!(
         fexu::migrations::apply_directory(db, &migrations, false)
@@ -77,7 +77,7 @@ async fn initialize(db: &DatabaseConnection) -> BTreeSet<String> {
     assert_eq!(after.pending_jobs(), 0);
     assert_eq!(after.pending_app(), 0);
     assert!(!after.has_error());
-    assert_eq!(after.auth.lines.len(), 7);
+    assert_eq!(after.auth.lines.len(), 8);
     assert_eq!(after.jobs.lines.len(), 2);
     assert_eq!(after.app.lines.len(), 6);
 
@@ -100,6 +100,7 @@ async fn initialize(db: &DatabaseConnection) -> BTreeSet<String> {
         "_fexu_recovery_codes",
         "_fexu_login_challenges",
         "_fexu_oidc_transactions",
+        "_fexu_oidc_links",
         "_fexu_auth_migrations",
         "_fexu_job_migrations",
         "_fexu_migrations",
@@ -112,7 +113,7 @@ async fn initialize(db: &DatabaseConnection) -> BTreeSet<String> {
     ] {
         assert!(names.contains(name), "missing table: {name}");
     }
-    assert_eq!(names.len(), 26, "unexpected table in disposable database");
+    assert_eq!(names.len(), 27, "unexpected table in disposable database");
     assert!(!names.iter().any(|name| retired_brand(name)));
     assert!(fexu::auth::apply_migrations(db).await.unwrap().is_empty());
     assert!(fexu::jobs::apply_migrations(db).await.unwrap().is_empty());

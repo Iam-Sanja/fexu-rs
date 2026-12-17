@@ -26,6 +26,8 @@ pub const RECOVERY_CODES: &str = "_fexu_recovery_codes";
 pub const LOGIN_CHALLENGES: &str = "_fexu_login_challenges";
 #[cfg(test)]
 const OIDC_TRANSACTIONS: &str = "_fexu_oidc_transactions";
+#[cfg(test)]
+const OIDC_LINKS: &str = "_fexu_oidc_links";
 
 pub fn migrations_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations")
@@ -60,6 +62,10 @@ const EMBEDDED_MIGRATIONS: &[(&str, &str)] = &[
         "0007_oidc_transactions",
         include_str!("../migrations/0007_oidc_transactions.json"),
     ),
+    (
+        "0008_oidc_links",
+        include_str!("../migrations/0008_oidc_links.json"),
+    ),
 ];
 
 const EXPECTED_MIGRATIONS: &[&str] = &[
@@ -70,6 +76,7 @@ const EXPECTED_MIGRATIONS: &[&str] = &[
     "0005_anonymous_sessions",
     "0006_account_security",
     "0007_oidc_transactions",
+    "0008_oidc_links",
 ];
 
 /// Auth migrations compiled into the binary. Runtime does not open `CARGO_MANIFEST_DIR`.
@@ -328,6 +335,23 @@ fn login_challenges() -> TableSnapshot {
         vec![unique(LOGIN_CHALLENGES, &["token_hash"])],
         Vec::new(),
         vec![foreign_key(LOGIN_CHALLENGES, "user_id", USERS)],
+    )
+}
+
+#[cfg(test)]
+fn oidc_links() -> TableSnapshot {
+    table(
+        OIDC_LINKS,
+        vec![
+            column("id", LogicalType::Uuid, true, false, None),
+            column("user_id", LogicalType::Uuid, false, false, None),
+            column("issuer", LogicalType::String, false, false, None),
+            column("subject", LogicalType::String, false, false, None),
+            column("created_at", LogicalType::I64, false, false, None),
+        ],
+        vec![unique(OIDC_LINKS, &["issuer", "subject"])],
+        vec![index(OIDC_LINKS, &["user_id"])],
+        vec![foreign_key(OIDC_LINKS, "user_id", USERS)],
     )
 }
 
@@ -800,13 +824,33 @@ mod tests {
         assert_eq!(current.checksum, expected.checksum);
     }
 
+    #[test]
+    fn oidc_link_migration_is_sealed() {
+        let files = super::embedded_migrations().unwrap();
+        let previous = &files[6];
+        let current = &files[7];
+        assert_eq!(current.id, "0008_oidc_links");
+        let mut target = previous.to_snapshot.clone();
+        target.tables.push(super::oidc_links());
+        let plan = super::plan_change(&previous.to_snapshot, &target).unwrap();
+        let expected = super::seal(
+            "0008_oidc_links".to_owned(),
+            "oidc_links".to_owned(),
+            previous.to_snapshot.clone(),
+            target,
+            &plan,
+        )
+        .unwrap();
+        assert_eq!(current.checksum, expected.checksum);
+    }
+
     #[tokio::test]
     async fn embedded_migrations_run_without_the_source_directory() {
         let files = super::embedded_migrations().expect("embedded auth migrations");
-        assert_eq!(files.len(), 7);
+        assert_eq!(files.len(), 8);
         let db = fexu_db::connect("sqlite::memory:").await.unwrap();
         let applied = super::apply_migrations(&db).await.unwrap();
-        assert_eq!(applied.len(), 7);
+        assert_eq!(applied.len(), 8);
         let again = super::apply_migrations(&db).await.unwrap();
         assert!(again.is_empty());
         let status = super::migration_status(&db).await.unwrap();
