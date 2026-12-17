@@ -66,8 +66,9 @@ impl ParsedJws {
         if token.len() > MAX_TOKEN_BYTES {
             return Err(AuthError::InvalidCredentials);
         }
-        let (signing_input, signature) =
-            token.rsplit_once('.').ok_or(AuthError::InvalidCredentials)?;
+        let (signing_input, signature) = token
+            .rsplit_once('.')
+            .ok_or(AuthError::InvalidCredentials)?;
         let (header, payload) = signing_input
             .split_once('.')
             .ok_or(AuthError::InvalidCredentials)?;
