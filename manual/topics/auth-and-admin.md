@@ -27,6 +27,10 @@ If the header offers no supported language, the admin falls back to the configur
 
 In unreleased development source toward v0.3.0, widget registration and startup configuration errors are in English regardless of the admin language. For example, a textarea must allow 1 to 4000 characters and show 2 to 24 rows. If handling these errors in code, check `extension.widget` for invalid configuration or `extension.duplicate` for a duplicate widget. This does not change form validation or translate stored content.
 
+## Filter lists by related records (development)
+
+When a project registers a related-record filter, the native model list shows **Present** and **Missing**. For example, a journal can list articles that lack a published French translation. **Missing** includes articles with no translation and articles whose translation has not been published, if the filter checks for published translations. Only related records the current user can read count as present. This filter is opt-in and applies to the model list, not dashboard widgets.
+
 ## Roles and permissions
 
 ```sh

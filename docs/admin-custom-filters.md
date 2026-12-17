@@ -21,3 +21,37 @@ registry.filter(
 ```
 
 The selection does not need JavaScript. A maximum of 20 options are allowed. A date range uses two `type="date"` inputs and does not accept a full timestamp. Nested inlines and the browser acceptance pass are not part of this filter.
+
+## Related records
+
+The native HTML list can filter by whether a readable related child matches a
+fixed model predicate. Register the parent and child in the same admin registry
+and use the child's foreign key to the parent id. For example, on a journal list:
+
+```rust
+registry.filter(
+    fexu::admin::AdminFilter::relation_exists(
+        "journal_stories",
+        "french_edition",
+        "journal_translations",
+        "story_id",
+        || fexu::db::all_of([
+            fexu::db::col("language").eq("fr"),
+            fexu::db::col("state").eq("published"),
+        ]),
+    )
+    .labels("Französische Fassung veröffentlicht", "Published French edition"),
+)?;
+```
+
+The facet has **Present** and
+**Missing** choices. Missing includes both parents with no child and parents
+with only children that do not match the predicate. Use two facets if you
+want to distinguish an absent row from a row not yet published.
+
+The child must allow list access. The child's read scope applies independently
+from the parent's scope; an unreadable child cannot make a row count as
+present. Filters combine with search, pagination totals and date drill-down.
+This first version applies to the native model list, not dashboard widgets,
+JSON endpoints, or related-record pickers. No migrations or handwritten SQL
+are required to configure it.

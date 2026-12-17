@@ -24,6 +24,11 @@ impl FilterOption {
 
 #[derive(Clone, Debug)]
 pub enum FilterKind {
+    RelationExists {
+        child_key: &'static str,
+        foreign_key: &'static str,
+        predicate: fn() -> fexu_db::Predicate,
+    },
     Equals {
         column: &'static str,
     },
@@ -51,6 +56,27 @@ pub struct AdminFilter {
 }
 
 impl AdminFilter {
+    /// Match presence or absence of readable child rows satisfying a fixed typed predicate.
+    pub fn relation_exists(
+        model_key: &'static str,
+        name: &'static str,
+        child_key: &'static str,
+        foreign_key: &'static str,
+        predicate: fn() -> fexu_db::Predicate,
+    ) -> Self {
+        Self {
+            model_key,
+            name,
+            label_de: name,
+            label_en: name,
+            kind: FilterKind::RelationExists {
+                child_key,
+                foreign_key,
+                predicate,
+            },
+        }
+    }
+
     pub fn equals(model_key: &'static str, name: &'static str, column: &'static str) -> Self {
         Self {
             model_key,
@@ -103,6 +129,7 @@ impl AdminFilter {
 
     pub(crate) fn column(&self) -> &'static str {
         match self.kind {
+            FilterKind::RelationExists { foreign_key, .. } => foreign_key,
             FilterKind::Equals { column }
             | FilterKind::Choice { column, .. }
             | FilterKind::DateRange { column } => column,
@@ -128,6 +155,9 @@ impl AdminFilter {
                 }
             }
             FilterKind::Equals { .. } => {}
+            FilterKind::RelationExists { .. } => {
+                return Err("relation filter is only available in the native list".into())
+            }
             FilterKind::DateRange { .. } => {
                 return Err("filter range uses from and to".into());
             }
@@ -159,7 +189,19 @@ pub(crate) fn check_filter(
             "Die Filterspalte ist kein Modellfeld.",
         ));
     }
+    if let FilterKind::RelationExists { child_key, .. } = filter.kind {
+        if !valid_key(child_key)
+            || meta.is_some_and(|meta| meta.fields.iter().any(|field| field.name == filter.name))
+        {
+            return Err(ExtensionError::new(
+                "extension.filter",
+                "Invalid relation filter or name collision.",
+            ));
+        }
+        return Ok(());
+    }
     match &filter.kind {
+        FilterKind::RelationExists { .. } => unreachable!(),
         FilterKind::Choice { options, .. } => {
             if options.is_empty() || options.len() > 20 {
                 return Err(ExtensionError::new(

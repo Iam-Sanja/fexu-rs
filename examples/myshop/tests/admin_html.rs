@@ -3136,6 +3136,17 @@ async fn admin_v018_drafts_inlines_bulk_and_audit() {
         .add::<HtmlBin>()
         .add_policy::<HtmlSecret, OwnerPolicy>()
         .add_policy::<HtmlOwnedNote, NotePolicy>()
+        .filter(
+            fexu::admin::AdminFilter::relation_exists(
+                "html_categories",
+                "stocked",
+                "html_products",
+                "category_id",
+                || fexu::db::col("price_cents").gte(11_i64),
+            )
+            .labels("Artikel vorhanden", "Product availability"),
+        )
+        .unwrap()
         .action(AdminAction {
             model_key: "html_counts",
             name: "feature",
@@ -3333,6 +3344,33 @@ async fn admin_v018_drafts_inlines_bulk_and_audit() {
             staff_session = session;
         }
     }
+    for (mode, wanted, absent) in [
+        ("present", obst.id, empty.id),
+        ("missing", empty.id, obst.id),
+    ] {
+        let listing = call(
+            "GET",
+            format!("/admin/models/html_categories?filter.stocked={mode}"),
+            None,
+            cookie_header(&staff_session),
+        )
+        .await
+        .unwrap();
+        assert_eq!(listing.status, 200, "{}", listing.body);
+        assert!(listing.body.contains("facet-stocked"));
+        assert!(listing.body.contains(&wanted.to_string()));
+        assert!(!listing.body.contains(&absent.to_string()));
+    }
+    let searched = call(
+        "GET",
+        "/admin/models/html_categories?q=Leer&filter.stocked=present".into(),
+        None,
+        cookie_header(&staff_session),
+    )
+    .await
+    .unwrap();
+    assert_eq!(searched.status, 200);
+    assert!(!searched.body.contains(&empty.id.to_string()));
     let root_home = call("GET", "/admin".into(), None, cookie_header(&root_session))
         .await
         .unwrap();

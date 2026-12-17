@@ -29,8 +29,8 @@ pub use query::{
     all_of, any_of, col, group_by_parent, load_by_ids, load_children, load_many_to_many,
     load_one_to_one, not, read_model, Aggregate, AggregateFn, Annotated, Bound, Column, Compare,
     Direction, KeysetPage, ManyToMany, ModelQuery, NamedFilter, Predicate, QueryCounter, QueryPage,
-    Related, RowScan, Select, IN_LIMIT, OFFSET_LIMIT, PAGE_LIMIT, SCAN_COLLECT_LIMIT,
-    TEXT_MATCH_LIMIT,
+    Related, RelationFilter, RowScan, Select, IN_LIMIT, OFFSET_LIMIT, PAGE_LIMIT,
+    SCAN_COLLECT_LIMIT, TEXT_MATCH_LIMIT,
 };
 pub use report::{
     AverageValue, GroupKey, GroupRow, Having, HavingCompare, Measure, MeasureValue, Report,
@@ -44,10 +44,11 @@ use driver::{DatabaseConnection, DatabaseTransaction, DbErr};
 use fexu_core::{FexuError, FexuModel};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 pub use sql::{
-    date_buckets, delete_record, find_by_column, get_record, insert_record, kind_of, list_records,
-    query_admin_page, query_labels, query_scoped_ids, render_add_column,
-    render_add_column_referencing, render_create_index, render_create_table, render_drop_column,
-    render_drop_index, render_drop_table, render_rename_column, render_rename_table, render_schema,
+    date_buckets, date_buckets_with_relations, delete_record, find_by_column, get_record,
+    insert_record, kind_of, list_records, query_admin_page, query_admin_page_with_relations,
+    query_labels, query_scoped_ids, render_add_column, render_add_column_referencing,
+    render_create_index, render_create_table, render_drop_column, render_drop_index,
+    render_drop_table, render_rename_column, render_rename_table, render_schema,
     render_table_bundle, update_record, with_checks, AdminPage, AdminPageRequest, ForeignKeyClause,
     PhysicalColumn, ValuePage,
 };

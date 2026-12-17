@@ -361,11 +361,36 @@ pub struct AdminPage {
     pub total: i64,
 }
 
+fn add_relations(
+    query: &mut crate::driver::sea_query::SelectStatement,
+    table: &str,
+    columns: &[ColumnSpec],
+    backend: DatabaseBackend,
+    relations: &[crate::RelationFilter],
+) -> Result<(), FexuError> {
+    for (index, relation) in relations.iter().enumerate() {
+        query.and_where(crate::query::relation_expr(
+            table, columns, relation, index, backend,
+        )?);
+    }
+    Ok(())
+}
+
 pub async fn query_admin_page(
     db: &impl ConnectionTrait,
     table: &str,
     columns: &[ColumnSpec],
     request: AdminPageRequest<'_>,
+) -> Result<AdminPage, FexuError> {
+    query_admin_page_with_relations(db, table, columns, request, &[]).await
+}
+
+pub async fn query_admin_page_with_relations(
+    db: &impl ConnectionTrait,
+    table: &str,
+    columns: &[ColumnSpec],
+    request: AdminPageRequest<'_>,
+    relations: &[crate::RelationFilter],
 ) -> Result<AdminPage, FexuError> {
     ensure_column(columns, request.sort_column)?;
     for name in request.search_columns {
@@ -400,6 +425,7 @@ pub async fn query_admin_page(
         request.bounds,
         request.scope,
     )?;
+    add_relations(&mut count_query, table, columns, backend, relations)?;
     let count_row = db
         .query_one({
             crate::query::note_statement();
@@ -431,6 +457,7 @@ pub async fn query_admin_page(
         request.bounds,
         request.scope,
     )?;
+    add_relations(&mut query, table, columns, backend, relations)?;
     query.order_by(
         Alias::new(request.sort_column),
         if request.descending {
@@ -600,6 +627,36 @@ pub async fn date_buckets(
     bounds: &[(&str, bool, Value)],
     scope: &QueryScope,
 ) -> Result<Vec<(String, i64)>, FexuError> {
+    date_buckets_with_relations(
+        db,
+        table,
+        columns,
+        column,
+        width,
+        search_columns,
+        search,
+        equal_filters,
+        bounds,
+        scope,
+        &[],
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn date_buckets_with_relations(
+    db: &DatabaseConnection,
+    table: &str,
+    columns: &[ColumnSpec],
+    column: &str,
+    width: u8,
+    search_columns: &[&str],
+    search: Option<&str>,
+    equal_filters: &[(&str, Value)],
+    bounds: &[(&str, bool, Value)],
+    scope: &QueryScope,
+    relations: &[crate::RelationFilter],
+) -> Result<Vec<(String, i64)>, FexuError> {
     if !matches!(width, 4 | 7 | 10) || !is_safe_ident(table) {
         return Err(FexuError::Validation("date bucket is invalid".into()));
     }
@@ -627,6 +684,13 @@ pub async fn date_buckets(
         equal_filters,
         bounds,
         scope,
+    )?;
+    add_relations(
+        &mut query,
+        table,
+        columns,
+        db.get_database_backend(),
+        relations,
     )?;
     query.add_group_by([Expr::cust(expression.clone())]);
     query.order_by_expr(Expr::cust("bucket"), Order::Asc);
