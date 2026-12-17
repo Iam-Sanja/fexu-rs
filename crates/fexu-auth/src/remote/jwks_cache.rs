@@ -127,32 +127,24 @@ mod tests {
         let mut state = CacheState::default();
         let clock = Cell::new(Instant::now());
         let now = || clock.get();
-        assert!(
-            state
-                .keys_for("old", now, || std::future::ready(keys("old")))
-                .await
-                .is_ok()
-        );
+        assert!(state
+            .keys_for("old", now, || std::future::ready(keys("old")))
+            .await
+            .is_ok());
         clock.set(clock.get() + TTL);
-        assert!(
-            state
-                .keys_for("old", now, || async { Err(AuthError::InvalidCredentials) })
-                .await
-                .is_err()
-        );
+        assert!(state
+            .keys_for("old", now, || async { Err(AuthError::InvalidCredentials) })
+            .await
+            .is_err());
         assert!(state.document.is_none());
-        assert!(
-            state
-                .keys_for("old", now, || std::future::ready(keys("old")))
-                .await
-                .is_err()
-        );
+        assert!(state
+            .keys_for("old", now, || std::future::ready(keys("old")))
+            .await
+            .is_err());
         clock.set(clock.get() + REFRESH_INTERVAL);
-        assert!(
-            state
-                .keys_for("old", now, || std::future::ready(keys("old")))
-                .await
-                .is_ok()
-        );
+        assert!(state
+            .keys_for("old", now, || std::future::ready(keys("old")))
+            .await
+            .is_ok());
     }
 }
