@@ -368,6 +368,7 @@ impl AuthService {
         account_store::delete_totp(&transaction, user.id).await?;
         account_store::delete_recovery(&transaction, user.id).await?;
         account_store::delete_user_challenges(&transaction, user.id).await?;
+        account_store::delete_oidc_links(&transaction, user.id).await?;
         transaction.commit().await.map_err(AuthError::database)?;
         Ok(())
     }

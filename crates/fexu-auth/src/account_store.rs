@@ -1,7 +1,7 @@
-//! Tables for TOTP, recovery codes, and login challenges.
+//! Tables for TOTP, recovery codes, login challenges, and account links.
 
 use crate::error::AuthError;
-use crate::schema::{LOGIN_CHALLENGES, MFA_TOTP, RECOVERY_CODES, SESSIONS};
+use crate::schema::{LOGIN_CHALLENGES, MFA_TOTP, OIDC_LINKS, RECOVERY_CODES, SESSIONS};
 use crate::store::SessionRow;
 use fexu_db::driver::sea_query::{
     Alias, Expr, ExprTrait, PostgresQueryBuilder, Query, SqliteQueryBuilder,
@@ -183,6 +183,20 @@ pub async fn insert_recovery(
             number(now),
         ]);
     execute(db, &query).await
+}
+
+// Called within the account-close transaction, never as a public unlink operation.
+pub(crate) async fn delete_oidc_links(
+    db: &impl ConnectionTrait,
+    user_id: Uuid,
+) -> Result<(), AuthError> {
+    let mut query = Query::delete();
+    query
+        .from_table(Alias::new(OIDC_LINKS))
+        .and_where(Expr::col(Alias::new("user_id")).eq(uuid_expr(db, user_id)));
+    execute(db, &query)
+        .await
+        .map_err(|_| AuthError::InvalidCredentials)
 }
 
 pub async fn delete_recovery(db: &impl ConnectionTrait, user_id: Uuid) -> Result<(), AuthError> {
