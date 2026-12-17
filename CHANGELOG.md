@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Test the composed private OIDC TLS and HTTP token transport without external networking.
+
 - Add a bounded private OIDC HTTP token exchange over verified TLS.
 
 - Exercise private OIDC TLS certificate trust and hostname rejection using an in-memory test server.
