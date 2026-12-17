@@ -1,12 +1,19 @@
-//! Private discovery metadata admission; no network access or login.
+//! Private discovery retrieval and metadata admission; no login.
 
 use super::authorization::AuthorizationEndpoint;
 use super::config::ProviderConfig;
+use super::connection_plan::ConnectionPlan;
 use super::id_token::Algorithm;
 use super::jwks_transport::JwksEndpoint;
+use super::tls;
 use super::token_request::TokenEndpoint;
+use super::token_transport::request_json;
 use crate::error::AuthError;
+use axum::body::Bytes;
+use http_body_util::Full;
+use hyper::{header, Request};
 use serde::Deserialize;
+use tokio::io::{AsyncRead, AsyncWrite};
 use url::Url;
 
 const MAX_DOCUMENT_BYTES: usize = 64 * 1024;
@@ -51,8 +58,42 @@ fn same_origin(issuer: &Url, endpoint: &str) -> Result<(), AuthError> {
     Ok(())
 }
 
+fn discovery_url(config: &ProviderConfig) -> Result<Url, AuthError> {
+    let issuer = config.issuer();
+    let base = issuer.strip_suffix('/').unwrap_or(issuer);
+    let value = format!("{base}/.well-known/openid-configuration");
+    super::config::checked_url(&value, crate::config::Environment::Production, true)?;
+    Url::parse(&value).map_err(|_| AuthError::InvalidCredentials)
+}
+
+async fn fetch_http<I>(
+    io: I,
+    endpoint: &Url,
+    config: &ProviderConfig,
+) -> Result<Discovery, AuthError>
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let authority = &endpoint[url::Position::BeforeHost..url::Position::AfterPort];
+    let request = Request::get(endpoint.path())
+        .header(header::HOST, authority)
+        .header(header::ACCEPT, "application/json")
+        .header(header::CONNECTION, "close")
+        .body(Full::new(Bytes::new()))
+        .map_err(|_| AuthError::InvalidCredentials)?;
+    let body = request_json(io, request, false).await?;
+    Discovery::parse(config, &body)
+}
+
 #[allow(dead_code)]
 impl Discovery {
+    pub(super) async fn fetch(config: &ProviderConfig) -> Result<Self, AuthError> {
+        let endpoint = discovery_url(config)?;
+        let plan = ConnectionPlan::resolve(endpoint.as_str()).await?;
+        let stream = tls::connect(&plan).await?;
+        fetch_http(stream, plan.endpoint(), config).await
+    }
+
     // The caller must supply metadata fetched from the configured issuer.
     pub(super) fn parse(config: &ProviderConfig, body: &[u8]) -> Result<Self, AuthError> {
         if body.len() > MAX_DOCUMENT_BYTES
@@ -101,6 +142,7 @@ mod tests {
     use super::*;
     use crate::config::Environment;
     use serde_json::{json, Value};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     fn config() -> ProviderConfig {
         ProviderConfig::new(
@@ -181,5 +223,86 @@ mod tests {
         duplicate.pop();
         duplicate.push_str(",\"issuer\":\"https://identity.example.test/tenant\"}");
         assert!(Discovery::parse(&config, duplicate.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn discovery_path_is_derived_only_from_configured_issuer() {
+        for (issuer, expected) in [
+            (
+                "https://identity.example.test",
+                "/.well-known/openid-configuration",
+            ),
+            (
+                "https://identity.example.test/tenant",
+                "/tenant/.well-known/openid-configuration",
+            ),
+            (
+                "https://identity.example.test/tenant/",
+                "/tenant/.well-known/openid-configuration",
+            ),
+        ] {
+            let config = ProviderConfig::new(
+                Environment::Production,
+                issuer,
+                "client",
+                "https://app.example.test/callback",
+            )
+            .unwrap();
+            let url = discovery_url(&config).unwrap();
+            assert_eq!(url.path(), expected);
+            assert_eq!(url.host_str(), Some("identity.example.test"));
+            assert!(url.query().is_none());
+        }
+    }
+
+    async fn mock_response(status: &str, media: &str, body: &str) -> Result<Discovery, AuthError> {
+        let response = format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {media}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let (client, mut server) = tokio::io::duplex(8192);
+        let task = tokio::spawn(async move {
+            let mut request = Vec::new();
+            let mut byte = [0];
+            while !request.ends_with(b"\r\n\r\n") {
+                server.read_exact(&mut byte).await.unwrap();
+                request.push(byte[0]);
+                assert!(request.len() < 8192);
+            }
+            let headers = String::from_utf8(request).unwrap().to_ascii_lowercase();
+            let request_line = "get /tenant/.well-known/openid-configuration http/1.1\r\n";
+            assert!(headers.starts_with(request_line));
+            assert!(headers.contains("host: identity.example.test\r\n"));
+            assert!(!headers.contains("authorization:"));
+            assert!(!headers.contains("cookie:"));
+            let _ = server.write_all(response.as_bytes()).await;
+        });
+        let config = config();
+        let endpoint = discovery_url(&config).unwrap();
+        let result = fetch_http(client, &endpoint, &config).await;
+        task.await.unwrap();
+        result
+    }
+
+    #[tokio::test]
+    async fn discovery_http_rejects_untrusted_responses() {
+        let body = metadata().to_string();
+        let result = mock_response("200 OK", "application/json", &body).await;
+        assert!(result.is_ok());
+        for (status, media) in [
+            ("302 Found", "application/json"),
+            ("200 OK", "application/jwk-set+json"),
+            ("200 OK", "text/html"),
+        ] {
+            let result = mock_response(status, media, &body).await;
+            assert!(result.is_err());
+        }
+        let mut wrong = metadata();
+        wrong["issuer"] = json!("https://other.example.test");
+        let result = mock_response("200 OK", "application/json", &wrong.to_string()).await;
+        assert!(result.is_err());
+        let oversized = " ".repeat(MAX_DOCUMENT_BYTES + 1);
+        let result = mock_response("200 OK", "application/json", &oversized).await;
+        assert!(result.is_err());
     }
 }
