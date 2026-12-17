@@ -150,7 +150,10 @@ mod tests {
         (material.into_pending(), claims)
     }
 
-    fn validate(pending: &PendingAuthorization, claims: &Value) -> Result<ValidatedClaims, AuthError> {
+    fn validate(
+        pending: &PendingAuthorization,
+        claims: &Value,
+    ) -> Result<ValidatedClaims, AuthError> {
         let bytes = serde_json::to_vec(claims).unwrap();
         let payload = SignatureVerifiedPayload::test_payload(&bytes);
         ValidatedClaims::validate(&payload, pending, 1000)
