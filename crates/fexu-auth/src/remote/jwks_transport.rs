@@ -68,7 +68,10 @@ mod tests {
         let request = get(&endpoint.0).unwrap();
         assert_eq!(request.method(), hyper::Method::GET);
         assert_eq!(request.uri().path(), "/keys");
-        assert_eq!(request.headers()[header::HOST], "identity.example.test:8443");
+        assert_eq!(
+            request.headers()[header::HOST],
+            "identity.example.test:8443"
+        );
         assert!(!request.headers().contains_key(header::AUTHORIZATION));
         assert!(!request.headers().contains_key(header::COOKIE));
         for url in [
