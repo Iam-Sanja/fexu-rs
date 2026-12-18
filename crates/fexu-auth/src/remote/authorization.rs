@@ -392,7 +392,13 @@ mod tests {
         let mut unrelated = HeaderMap::new();
         unrelated.insert(
             COOKIE,
-            other_user.cookie.split(';').next().unwrap().parse().unwrap(),
+            other_user
+                .cookie
+                .split(';')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap(),
         );
         let missing = HeaderMap::new();
         for rejected in [&missing, &anonymous, &foreign, &unrelated] {
