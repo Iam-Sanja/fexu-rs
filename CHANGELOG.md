@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Add private authenticated OIDC browser start and separate single-use linking callback preflight; reject anonymous or foreign session state.
+
 - Persist and atomically consume authenticated OIDC linking transactions with live session ownership checks.
 
 - Add a sealed separate schema for authenticated OIDC linking transactions.
