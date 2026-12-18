@@ -2,7 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
-- Auth/OIDC: add internal, reauthenticated, owner-bound unlink with last-login protection and shared SQLite/PostgreSQL contract tests; no public routes, passwordless accounts or remote sign-in enabled. CI pending.
+- Auth/OIDC: add internal, reauthenticated, owner-bound unlink with last-login protection and shared SQLite/PostgreSQL contract tests; no public routes, passwordless accounts or remote sign-in enabled. PR #426 passed CI, security and documentation checks and is merged into main.
 
 - Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. PR #425 passed all 15 jobs.
 
