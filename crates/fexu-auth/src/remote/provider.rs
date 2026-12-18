@@ -7,11 +7,16 @@ use super::config::ProviderConfig;
 use super::discovery::Discovery;
 use super::id_token::{Algorithm, ParsedJws};
 use super::jwks_cache::JwksCache;
+use super::linking::PendingLink;
 use super::token_request::{TokenEndpoint, TokenRequest};
+use super::token_response::UnverifiedIdToken;
 use super::token_transport::{self, ExchangeResult};
+use super::transaction::PendingAuthorization;
+use crate::anonymous::BrowserActor;
 use crate::error::AuthError;
 use crate::service::{unix_now, AuthService};
 use axum::http::{HeaderMap, Method};
+use std::future::Future;
 use std::time::Duration;
 use tokio::sync::Mutex;
 use uuid::Uuid;
@@ -33,6 +38,43 @@ pub(super) struct Provider {
 pub(super) struct CallbackClaims {
     pub(super) claims: ValidatedClaims,
     pub(super) anonymous_session_id: Uuid,
+}
+
+// A verified linking candidate, not consent to write a link or issue a session.
+#[allow(dead_code)]
+pub(super) struct LinkCallbackClaims {
+    pub(super) claims: ValidatedClaims,
+    pub(super) user_id: Uuid,
+    pub(super) session_id: Uuid,
+    pub(super) transaction_expires_at: i64,
+}
+
+impl std::fmt::Debug for LinkCallbackClaims {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LinkCallbackClaims([redacted])")
+    }
+}
+
+#[allow(dead_code)]
+impl LinkCallbackClaims {
+    async fn recheck_browser(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+    ) -> Result<(), AuthError> {
+        let actor = auth.authenticate_browser_form(headers, method, "").await?;
+        let BrowserActor::User(actor) = actor else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        if actor.id != self.user_id
+            || actor.session_id != self.session_id
+            || unix_now()? >= self.transaction_expires_at
+        {
+            return Err(AuthError::InvalidCredentials);
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for Provider {
@@ -129,26 +171,85 @@ impl Provider {
         .map_err(|_| AuthError::InvalidCredentials)?
     }
 
+    pub(super) async fn callback_link(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        query: &str,
+    ) -> Result<LinkCallbackClaims, AuthError> {
+        self.callback_link_with_exchange(auth, headers, method, query, token_transport::exchange)
+            .await
+    }
+
+    async fn callback_link_with_exchange<F, Fut>(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        query: &str,
+        exchange: F,
+    ) -> Result<LinkCallbackClaims, AuthError>
+    where
+        F: FnOnce(TokenRequest<PendingLink>) -> Fut,
+        Fut: Future<Output = Result<ExchangeResult<PendingLink>, AuthError>>,
+    {
+        tokio::time::timeout(CALLBACK_TIMEOUT, async {
+            let input = self
+                .prepare_link_callback(auth, headers, method, query)
+                .await?;
+            let request =
+                TokenRequest::<PendingLink>::prepare_link(&self.config, &self.token, input)?;
+            let result = exchange(request).await?;
+            let candidate = self.validate_link(result).await?;
+            candidate.recheck_browser(auth, headers, method).await?;
+            Ok(candidate)
+        })
+        .await
+        .map_err(|_| AuthError::InvalidCredentials)?
+    }
+
     async fn validate(&self, result: ExchangeResult) -> Result<CallbackClaims, AuthError> {
-        let pending = result.pending;
+        let claims = self.validate_claims(&result.token, &result.pending).await?;
+        Ok(CallbackClaims {
+            claims,
+            anonymous_session_id: result.pending.session_id,
+        })
+    }
+
+    async fn validate_link(
+        &self,
+        result: ExchangeResult<PendingLink>,
+    ) -> Result<LinkCallbackClaims, AuthError> {
+        let pending = result.pending.authorization();
+        let claims = self.validate_claims(&result.token, pending).await?;
+        Ok(LinkCallbackClaims {
+            claims,
+            user_id: result.pending.user_id(),
+            session_id: pending.session_id,
+            transaction_expires_at: pending.expires_at,
+        })
+    }
+
+    async fn validate_claims(
+        &self,
+        token: &UnverifiedIdToken,
+        pending: &PendingAuthorization,
+    ) -> Result<ValidatedClaims, AuthError> {
         if pending.issuer != self.config.issuer()
             || pending.client_id != self.config.client_id()
             || pending.redirect_uri != self.config.redirect_uri()
         {
             return Err(AuthError::InvalidCredentials);
         }
-        let token = ParsedJws::parse(&result.token, &self.algorithms)?;
+        let token = ParsedJws::parse(token, &self.algorithms)?;
         let verified = {
             let mut cache = tokio::time::timeout(CACHE_LOCK_TIMEOUT, self.cache.lock())
                 .await
                 .map_err(|_| AuthError::InvalidCredentials)?;
             cache.verify(&token).await?
         };
-        let claims = ValidatedClaims::validate(&verified, &pending, unix_now()?)?;
-        Ok(CallbackClaims {
-            claims,
-            anonymous_session_id: pending.session_id,
-        })
+        ValidatedClaims::validate(&verified, pending, unix_now()?)
     }
 }
 
@@ -157,7 +258,6 @@ mod tests {
     use super::*;
     use crate::config::Environment;
     use crate::remote::jwks::Jwks;
-    use crate::remote::token_response::UnverifiedIdToken;
     use crate::remote::transaction::AuthorizationMaterial;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use ring::rand::SystemRandom;
@@ -253,12 +353,26 @@ mod tests {
         let now = unix_now().unwrap();
         let material =
             AuthorizationMaterial::generate(&config("client"), Uuid::new_v4(), now).unwrap();
+        ExchangeResult {
+            token: signed_token(key, rng, material.nonce(), change, tamper),
+            pending: material.into_pending(),
+        }
+    }
+
+    fn signed_token(
+        key: &EcdsaKeyPair,
+        rng: &SystemRandom,
+        nonce: &str,
+        change: impl FnOnce(&mut Value),
+        tamper: bool,
+    ) -> UnverifiedIdToken {
+        let now = unix_now().unwrap();
         let mut claims = json!({
             "iss": config("client").issuer(),
             "aud": "client",
             "iat": now,
             "exp": now + 300,
-            "nonce": material.nonce(),
+            "nonce": nonce,
             "sub": "fixture-subject"
         });
         change(&mut claims);
@@ -275,10 +389,7 @@ mod tests {
             "access_token": "fixture",
             "token_type": "Bearer"
         });
-        ExchangeResult {
-            token: UnverifiedIdToken::parse(200, response.to_string().as_bytes()).unwrap(),
-            pending: material.into_pending(),
-        }
+        UnverifiedIdToken::parse(200, response.to_string().as_bytes()).unwrap()
     }
 
     #[tokio::test]
@@ -325,5 +436,188 @@ mod tests {
         let wrong = signing_key(&rng);
         let result = signed_result(&wrong, &rng, |_| {}, false);
         assert!(provider.validate(result).await.is_err());
+    }
+
+    async fn link_start(
+        provider: &Provider,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        csrf: &str,
+        password: &str,
+    ) -> (String, String, String) {
+        let redirect = provider
+            .start_link(
+                auth,
+                headers,
+                &Method::POST,
+                csrf,
+                LinkCredentials {
+                    password,
+                    second_factor: None,
+                    confirmed: true,
+                },
+            )
+            .await
+            .unwrap();
+        let url = url::Url::parse(redirect.as_str()).unwrap();
+        let pairs: std::collections::BTreeMap<_, _> = url.query_pairs().collect();
+        (
+            format!("code=link%2Bcode&state={}", pairs["state"]),
+            pairs["nonce"].to_string(),
+            pairs["code_challenge"].to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn linking_exchange_keeps_verified_identity_bound_to_live_actor() {
+        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
+        crate::apply_migrations(&db).await.unwrap();
+        let auth = AuthService::new(db, crate::AuthConfig::development());
+        let provider = provider();
+        let password = Uuid::new_v4().simple().to_string();
+        let email = "oidc-link-exchange@example.test";
+        auth.create_user(email, &password, false, false)
+            .await
+            .unwrap();
+        let issued = auth.login(email, &password, "link").await.unwrap();
+        let actor = auth.authenticate_token(&issued.token).await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            issued.cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        let rng = SystemRandom::new();
+        let key = signing_key(&rng);
+        provider.cache.lock().await.seed_test_document(jwks(&key));
+
+        let (query, nonce, challenge) =
+            link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
+        let token = signed_token(&key, &rng, &nonce, |_| {}, false);
+        let redirect_uri = provider.config.redirect_uri();
+        let accepted = provider
+            .callback_link_with_exchange(
+                &auth,
+                &headers,
+                &Method::GET,
+                &query,
+                |request| async move {
+                    assert_eq!(format!("{request:?}"), "TokenRequest([redacted])");
+                    assert_eq!(request.endpoint(), "https://identity.example.test/token");
+                    let form: std::collections::BTreeMap<_, _> =
+                        url::form_urlencoded::parse(request.body().as_bytes()).collect();
+                    assert_eq!(form.len(), 5);
+                    assert_eq!(form["grant_type"], "authorization_code");
+                    assert_eq!(form["code"], "link+code");
+                    assert_eq!(form["client_id"], "client");
+                    assert_eq!(form["redirect_uri"], redirect_uri);
+                    let verifier =
+                        super::super::pkce::PkceVerifier::parse(form["code_verifier"].to_string())
+                            .unwrap();
+                    assert_eq!(verifier.challenge(), challenge);
+                    Ok(ExchangeResult {
+                        token,
+                        pending: request.into_pending(),
+                    })
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(accepted.user_id, actor.id);
+        assert_eq!(accepted.session_id, actor.session_id);
+        assert_eq!(accepted.claims.subject, "fixture-subject");
+        assert_eq!(accepted.claims.issuer, provider.config.issuer());
+        assert_eq!(format!("{accepted:?}"), "LinkCallbackClaims([redacted])");
+        let link = super::super::link_store::resolve(&auth.db, &accepted.claims).await;
+        assert!(link.is_err());
+
+        let replay = provider
+            .callback_link_with_exchange(&auth, &headers, &Method::GET, &query, |_| async {
+                panic!("consumed link state reached token exchange");
+            })
+            .await;
+        assert!(replay.is_err());
+
+        for (field, value) in [
+            ("iss", json!("https://other.example.test")),
+            ("aud", json!("other")),
+            ("nonce", json!("wrong")),
+            ("exp", json!(1)),
+            ("sub", json!("")),
+        ] {
+            let (query, nonce, _) =
+                link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
+            let token = signed_token(&key, &rng, &nonce, |claims| claims[field] = value, false);
+            let result = provider
+                .callback_link_with_exchange(
+                    &auth,
+                    &headers,
+                    &Method::GET,
+                    &query,
+                    |request| async move {
+                        Ok(ExchangeResult {
+                            token,
+                            pending: request.into_pending(),
+                        })
+                    },
+                )
+                .await;
+            assert!(result.is_err(), "{field}");
+        }
+
+        let (query, _, _) =
+            link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
+        let failed = provider
+            .callback_link_with_exchange(&auth, &headers, &Method::GET, &query, |_| async {
+                Err(AuthError::InvalidCredentials)
+            })
+            .await;
+        assert!(failed.is_err());
+        let replay = provider
+            .callback_link_with_exchange(&auth, &headers, &Method::GET, &query, |_| async {
+                panic!("failed exchange must not restore consumed link state");
+            })
+            .await;
+        assert!(replay.is_err());
+
+        let (query, nonce, _) =
+            link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
+        let forged = signed_token(&key, &rng, &nonce, |_| {}, true);
+        let result = provider
+            .callback_link_with_exchange(
+                &auth,
+                &headers,
+                &Method::GET,
+                &query,
+                |request| async move {
+                    Ok(ExchangeResult {
+                        token: forged,
+                        pending: request.into_pending(),
+                    })
+                },
+            )
+            .await;
+        assert!(result.is_err());
+
+        let (query, nonce, _) =
+            link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
+        let token = signed_token(&key, &rng, &nonce, |_| {}, false);
+        let auth_ref = &auth;
+        let local_token = issued.token.as_str();
+        let result = provider
+            .callback_link_with_exchange(
+                &auth,
+                &headers,
+                &Method::GET,
+                &query,
+                |request| async move {
+                    auth_ref.logout(Some(local_token)).await.unwrap();
+                    Ok(ExchangeResult {
+                        token,
+                        pending: request.into_pending(),
+                    })
+                },
+            )
+            .await;
+        assert!(result.is_err());
     }
 }

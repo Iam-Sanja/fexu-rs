@@ -18,9 +18,9 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
 #[allow(dead_code)]
-pub(super) struct ExchangeResult {
+pub(super) struct ExchangeResult<P = PendingAuthorization> {
     pub(super) token: UnverifiedIdToken,
-    pub(super) pending: PendingAuthorization,
+    pub(super) pending: P,
 }
 
 // Dropping the exchange (including cancellation) must not leave the HTTP
@@ -108,7 +108,7 @@ where
 }
 
 #[allow(dead_code)]
-pub(super) async fn exchange(request: TokenRequest) -> Result<ExchangeResult, AuthError> {
+pub(super) async fn exchange<P>(request: TokenRequest<P>) -> Result<ExchangeResult<P>, AuthError> {
     let plan = ConnectionPlan::resolve(request.endpoint()).await?;
     let stream = tls::connect(&plan).await?;
     let token = exchange_http(
