@@ -438,6 +438,22 @@ mod tests {
         assert!(provider.validate(result).await.is_err());
     }
 
+    // Reauthentication proofs are single-use and deterministic for a session
+    // and expiry second. Independent flows must have independent sessions.
+    async fn link_browser(
+        auth: &AuthService,
+        email: &str,
+        password: &str,
+    ) -> (crate::service::IssuedSession, HeaderMap) {
+        let issued = auth.login(email, password, "link").await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            issued.cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        (issued, headers)
+    }
+
     async fn link_start(
         provider: &Provider,
         auth: &AuthService,
@@ -479,13 +495,8 @@ mod tests {
         auth.create_user(email, &password, false, false)
             .await
             .unwrap();
-        let issued = auth.login(email, &password, "link").await.unwrap();
+        let (issued, headers) = link_browser(&auth, email, &password).await;
         let actor = auth.authenticate_token(&issued.token).await.unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::COOKIE,
-            issued.cookie.split(';').next().unwrap().parse().unwrap(),
-        );
         let rng = SystemRandom::new();
         let key = signing_key(&rng);
         provider.cache.lock().await.seed_test_document(jwks(&key));
@@ -544,9 +555,11 @@ mod tests {
             ("exp", json!(1)),
             ("sub", json!("")),
         ] {
+            let (issued, headers) = link_browser(&auth, email, &password).await;
             let (query, nonce, _) =
                 link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
             let token = signed_token(&key, &rng, &nonce, |claims| claims[field] = value, false);
+            let exchanged = &std::cell::Cell::new(false);
             let result = provider
                 .callback_link_with_exchange(
                     &auth,
@@ -554,6 +567,7 @@ mod tests {
                     &Method::GET,
                     &query,
                     |request| async move {
+                        exchanged.set(true);
                         Ok(ExchangeResult {
                             token,
                             pending: request.into_pending(),
@@ -561,9 +575,11 @@ mod tests {
                     },
                 )
                 .await;
+            assert!(exchanged.get(), "{field} did not reach token exchange");
             assert!(result.is_err(), "{field}");
         }
 
+        let (issued, headers) = link_browser(&auth, email, &password).await;
         let (query, _, _) =
             link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
         let failed = provider
@@ -579,6 +595,7 @@ mod tests {
             .await;
         assert!(replay.is_err());
 
+        let (issued, headers) = link_browser(&auth, email, &password).await;
         let (query, nonce, _) =
             link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
         let forged = signed_token(&key, &rng, &nonce, |_| {}, true);
@@ -598,6 +615,7 @@ mod tests {
             .await;
         assert!(result.is_err());
 
+        let (issued, headers) = link_browser(&auth, email, &password).await;
         let (query, nonce, _) =
             link_start(&provider, &auth, &headers, &issued.csrf_token, &password).await;
         let token = signed_token(&key, &rng, &nonce, |_| {}, false);
