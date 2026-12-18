@@ -2,7 +2,9 @@
 
 ## Unreleased — toward v0.3.0
 
-- Auth/OIDC: persist verified linking candidates with opaque one-time confirmation handles (`0010_oidc_link_candidates`), short expiry, exact provider and live actor binding, atomic consumption and SQLite/PostgreSQL contract coverage; no public routes or remote login enabled. PR #423 passed all 15 jobs; this slice is pending CI.
+- Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. CI pending.
+
+- Auth/OIDC: persist verified linking candidates with opaque one-time confirmation handles (`0010_oidc_link_candidates`), short expiry, exact provider and live actor binding, atomic consumption and SQLite/PostgreSQL contract coverage; no public routes or remote login enabled. PR #423 and #424 passed all 15 jobs.
 
 - Add internal explicit OIDC link confirmation and atomic conflict-refusing link persistence with live actor, proof and expiry checks.
 
