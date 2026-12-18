@@ -89,6 +89,18 @@ pub(super) async fn insert(
 }
 
 #[allow(dead_code)]
+pub(super) async fn preview(
+    db: &impl ConnectionTrait,
+    config: &ProviderConfig,
+    actor: &AuthUser,
+    handle: &str,
+    now: i64,
+    idle_secs: i64,
+) -> Result<CandidateRecord, AuthError> {
+    access(db, config, actor, handle, now, idle_secs, Access::Preview).await
+}
+
+#[allow(dead_code)]
 pub(super) async fn consume(
     db: &impl ConnectionTrait,
     config: &ProviderConfig,
@@ -96,6 +108,24 @@ pub(super) async fn consume(
     handle: &str,
     now: i64,
     idle_secs: i64,
+) -> Result<CandidateRecord, AuthError> {
+    access(db, config, actor, handle, now, idle_secs, Access::Consume).await
+}
+
+#[derive(Clone, Copy)]
+enum Access {
+    Preview,
+    Consume,
+}
+
+async fn access(
+    db: &impl ConnectionTrait,
+    config: &ProviderConfig,
+    actor: &AuthUser,
+    handle: &str,
+    now: i64,
+    idle_secs: i64,
+    operation: Access,
 ) -> Result<CandidateRecord, AuthError> {
     if now < 0
         || idle_secs < 0
@@ -107,13 +137,20 @@ pub(super) async fn consume(
         return Err(AuthError::InvalidCredentials);
     }
     let backend = db.get_database_backend();
-    let sql = "DELETE FROM _fexu_oidc_link_candidates WHERE handle_hash=$1 \
+    // Preview and consumption must use exactly the same authorization predicate.
+    const BINDING: &str = "WHERE handle_hash=$1 \
         AND user_id=$2 AND session_id=$3 AND issuer=$4 AND client_id=$5 AND redirect_uri=$6 \
         AND created_at<=$7 AND expires_at>$7 AND EXISTS \
         (SELECT 1 FROM _fexu_sessions s JOIN _fexu_users u ON u.id=s.user_id \
          WHERE s.id=$3 AND u.id=$2 AND u.is_active=TRUE AND s.revoked_at IS NULL \
-         AND s.created_at<=$7 AND s.expires_at>$7 AND s.last_seen_at >= $8) \
-        RETURNING issuer,subject,client_id,redirect_uri,expires_at";
+         AND s.created_at<=$7 AND s.expires_at>$7 AND s.last_seen_at >= $8)";
+    const FIELDS: &str = "issuer,subject,client_id,redirect_uri,expires_at";
+    let sql = match operation {
+        Access::Preview => format!("SELECT {FIELDS} FROM _fexu_oidc_link_candidates {BINDING}"),
+        Access::Consume => {
+            format!("DELETE FROM _fexu_oidc_link_candidates {BINDING} RETURNING {FIELDS}")
+        }
+    };
     let values = [
         digest(handle).into(),
         uuid_value(backend, actor.id)?,

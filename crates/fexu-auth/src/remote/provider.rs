@@ -189,6 +189,21 @@ pub(super) struct LinkConfirmation<'a> {
     pub(super) confirmed: bool,
 }
 
+// Presentation-only data. A future route must escape both identity strings as
+// text, keep the handle out of URLs/logs, and serve the response with no-store.
+#[allow(dead_code)]
+pub(super) struct LinkPreview {
+    pub(super) issuer: String,
+    pub(super) subject: String,
+    pub(super) expires_at: i64,
+}
+
+impl std::fmt::Debug for LinkPreview {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LinkPreview([redacted])")
+    }
+}
+
 impl std::fmt::Debug for Provider {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("Provider([redacted])")
@@ -305,6 +320,72 @@ impl Provider {
             .await?
             .stage(auth)
             .await
+    }
+
+    // A read-only preview still requires the live browser form boundary.
+    // It is neither consent nor a grant, and confirmation must recheck everything.
+    pub(super) async fn preview_staged_link(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        csrf: &str,
+        handle: &str,
+    ) -> Result<LinkPreview, AuthError> {
+        if method != Method::POST {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let actor = auth
+            .authenticate_browser_form(headers, method, csrf)
+            .await?;
+        let BrowserActor::User(actor) = actor else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        let record = link_candidate_store::preview(
+            &auth.db,
+            &self.config,
+            &actor,
+            handle,
+            unix_now()?,
+            auth.config.idle_timeout_secs,
+        )
+        .await?;
+        Ok(LinkPreview {
+            issuer: record.issuer,
+            subject: record.subject,
+            expires_at: record.expires_at,
+        })
+    }
+
+    // Cancellation consumes the same bound record as confirmation but never
+    // issues a write grant, consumes a reauthentication proof or changes links.
+    pub(super) async fn cancel_staged_link(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        csrf: &str,
+        handle: &str,
+    ) -> Result<(), AuthError> {
+        if method != Method::POST {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let actor = auth
+            .authenticate_browser_form(headers, method, csrf)
+            .await?;
+        let BrowserActor::User(actor) = actor else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        link_candidate_store::consume(
+            &auth.db,
+            &self.config,
+            &actor,
+            handle,
+            unix_now()?,
+            auth.config.idle_timeout_secs,
+        )
+        .await?;
+        Ok(())
     }
 
     pub(super) async fn confirm_staged_link(
@@ -1054,6 +1135,44 @@ mod tests {
         // The confirmation depends on the durable row, not an in-memory candidate.
         let auth = AuthService::new(db.clone(), auth_config);
         let provider = provider();
+        // Preview exposes only the verified identity and remaining deadline.
+        // Repeated previews do not consume the candidate or write a link.
+        for _ in 0..2 {
+            let preview = provider
+                .preview_staged_link(
+                    &auth,
+                    &headers,
+                    &Method::POST,
+                    &issued.csrf_token,
+                    handle.as_str(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(preview.issuer, identity.issuer);
+            assert_eq!(preview.subject, identity.subject);
+            assert!(preview.expires_at > unix_now().unwrap());
+            assert!(preview.expires_at <= unix_now().unwrap() + 300);
+            assert_eq!(format!("{preview:?}"), "LinkPreview([redacted])");
+            assert!(link_store::resolve(db, &identity).await.is_err());
+        }
+        for (request_headers, method, csrf) in [
+            (&headers, &Method::GET, issued.csrf_token.as_str()),
+            (&headers, &Method::POST, ""),
+            (&foreign, &Method::POST, other.csrf_token.as_str()),
+        ] {
+            assert!(
+                provider
+                    .preview_staged_link(&auth, request_headers, method, csrf, handle.as_str())
+                    .await
+                    .is_err()
+            );
+            assert!(
+                provider
+                    .cancel_staged_link(&auth, request_headers, method, csrf, handle.as_str())
+                    .await
+                    .is_err()
+            );
+        }
         let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         for (request_headers, method, csrf, confirmed) in [
             (&headers, &Method::GET, issued.csrf_token.as_str(), true),
@@ -1078,6 +1197,18 @@ mod tests {
         }
 
         let wrong_provider = config("other-client");
+        assert!(
+            link_candidate_store::preview(
+                db,
+                &wrong_provider,
+                &actor,
+                handle.as_str(),
+                unix_now().unwrap(),
+                auth.config.idle_timeout_secs,
+            )
+            .await
+            .is_err()
+        );
         let denied = link_candidate_store::consume(
             db,
             &wrong_provider,
@@ -1106,11 +1237,118 @@ mod tests {
             .await;
         assert!(denied.is_err());
 
+        assert!(
+            provider
+                .preview_staged_link(
+                    &auth,
+                    &headers,
+                    &Method::POST,
+                    &issued.csrf_token,
+                    handle.as_str(),
+                )
+                .await
+                .is_err()
+        );
+
+        let cancelled_identity = candidate(&actor, "cancelled").claims;
+        let cancelled = candidate(&actor, "cancelled").stage(&auth).await.unwrap();
+        provider
+            .cancel_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                cancelled.as_str(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            provider
+                .cancel_staged_link(
+                    &auth,
+                    &headers,
+                    &Method::POST,
+                    &issued.csrf_token,
+                    cancelled.as_str(),
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            provider
+                .preview_staged_link(
+                    &auth,
+                    &headers,
+                    &Method::POST,
+                    &issued.csrf_token,
+                    cancelled.as_str(),
+                )
+                .await
+                .is_err()
+        );
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
+        let denied = provider
+            .confirm_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                LinkConfirmation {
+                    handle: cancelled.as_str(),
+                    csrf: &issued.csrf_token,
+                    proof: &proof.proof,
+                    confirmed: true,
+                },
+            )
+            .await;
+        assert!(denied.is_err());
+        assert!(link_store::resolve(db, &cancelled_identity).await.is_err());
+
+        // Cancel and confirm compete for the same single-use database row.
+        let race_identity = candidate(&actor, "cancel-race").claims;
+        let race = candidate(&actor, "cancel-race").stage(&auth).await.unwrap();
+        let (cancelled, confirmed) = tokio::join!(
+            provider.cancel_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                race.as_str(),
+            ),
+            provider.confirm_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                LinkConfirmation {
+                    handle: race.as_str(),
+                    csrf: &issued.csrf_token,
+                    proof: &proof.proof,
+                    confirmed: true,
+                },
+            ),
+        );
+        assert_ne!(cancelled.is_ok(), confirmed.is_ok());
+        assert_eq!(
+            link_store::resolve(db, &race_identity).await.is_ok(),
+            confirmed.is_ok()
+        );
+
         let stale = candidate(&other_actor, "expired")
             .stage(&auth)
             .await
             .unwrap();
         let now = unix_now().unwrap();
+        assert!(
+            link_candidate_store::preview(
+                db,
+                &provider.config,
+                &other_actor,
+                stale.as_str(),
+                now + 300,
+                auth.config.idle_timeout_secs,
+            )
+            .await
+            .is_err()
+        );
         let expired = link_candidate_store::consume(
             db,
             &provider.config,
@@ -1133,6 +1371,18 @@ mod tests {
             .await
             .unwrap();
         auth.logout(Some(&other.token)).await.unwrap();
+        assert!(
+            link_candidate_store::preview(
+                db,
+                &provider.config,
+                &other_actor,
+                stale.as_str(),
+                unix_now().unwrap(),
+                auth.config.idle_timeout_secs,
+            )
+            .await
+            .is_err()
+        );
         let denied = link_candidate_store::consume(
             db,
             &provider.config,
