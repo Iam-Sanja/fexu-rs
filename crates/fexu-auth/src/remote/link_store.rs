@@ -337,12 +337,18 @@ mod tests {
     }
 
     // Test fixture only. Production link writes need explicit reauthentication.
-    async fn seed(db: &DatabaseConnection, user: Uuid, issuer: &str, subject: &str) -> bool {
+    async fn seed_id(
+        db: &DatabaseConnection,
+        user: Uuid,
+        issuer: &str,
+        subject: &str,
+    ) -> Option<Uuid> {
         let backend = db.get_database_backend();
         let sql = "INSERT INTO _fexu_oidc_links \
             (id,user_id,issuer,subject,created_at) VALUES ($1,$2,$3,$4,$5)";
+        let id = Uuid::new_v4();
         let values = [
-            uuid_value(backend, Uuid::new_v4()),
+            uuid_value(backend, id),
             uuid_value(backend, user),
             issuer.to_owned().into(),
             subject.to_owned().into(),
@@ -350,7 +356,13 @@ mod tests {
         ];
         db.execute(Statement::from_sql_and_values(backend, sql, values))
             .await
-            .is_ok()
+            .ok()
+            .filter(|result| result.rows_affected() == 1)
+            .map(|_| id)
+    }
+
+    async fn seed(db: &DatabaseConnection, user: Uuid, issuer: &str, subject: &str) -> bool {
+        seed_id(db, user, issuer, subject).await.is_some()
     }
 
     async fn contract(db: &DatabaseConnection) {
