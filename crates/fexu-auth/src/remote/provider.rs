@@ -1160,18 +1160,14 @@ mod tests {
             (&headers, &Method::POST, ""),
             (&foreign, &Method::POST, other.csrf_token.as_str()),
         ] {
-            assert!(
-                provider
-                    .preview_staged_link(&auth, request_headers, method, csrf, handle.as_str())
-                    .await
-                    .is_err()
-            );
-            assert!(
-                provider
-                    .cancel_staged_link(&auth, request_headers, method, csrf, handle.as_str())
-                    .await
-                    .is_err()
-            );
+            assert!(provider
+                .preview_staged_link(&auth, request_headers, method, csrf, handle.as_str())
+                .await
+                .is_err());
+            assert!(provider
+                .cancel_staged_link(&auth, request_headers, method, csrf, handle.as_str())
+                .await
+                .is_err());
         }
         let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         for (request_headers, method, csrf, confirmed) in [
@@ -1197,18 +1193,16 @@ mod tests {
         }
 
         let wrong_provider = config("other-client");
-        assert!(
-            link_candidate_store::preview(
-                db,
-                &wrong_provider,
-                &actor,
-                handle.as_str(),
-                unix_now().unwrap(),
-                auth.config.idle_timeout_secs,
-            )
-            .await
-            .is_err()
-        );
+        assert!(link_candidate_store::preview(
+            db,
+            &wrong_provider,
+            &actor,
+            handle.as_str(),
+            unix_now().unwrap(),
+            auth.config.idle_timeout_secs,
+        )
+        .await
+        .is_err());
         let denied = link_candidate_store::consume(
             db,
             &wrong_provider,
@@ -1237,18 +1231,16 @@ mod tests {
             .await;
         assert!(denied.is_err());
 
-        assert!(
-            provider
-                .preview_staged_link(
-                    &auth,
-                    &headers,
-                    &Method::POST,
-                    &issued.csrf_token,
-                    handle.as_str(),
-                )
-                .await
-                .is_err()
-        );
+        assert!(provider
+            .preview_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                handle.as_str(),
+            )
+            .await
+            .is_err());
 
         let cancelled_identity = candidate(&actor, "cancelled").claims;
         let cancelled = candidate(&actor, "cancelled").stage(&auth).await.unwrap();
@@ -1262,30 +1254,26 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(
-            provider
-                .cancel_staged_link(
-                    &auth,
-                    &headers,
-                    &Method::POST,
-                    &issued.csrf_token,
-                    cancelled.as_str(),
-                )
-                .await
-                .is_err()
-        );
-        assert!(
-            provider
-                .preview_staged_link(
-                    &auth,
-                    &headers,
-                    &Method::POST,
-                    &issued.csrf_token,
-                    cancelled.as_str(),
-                )
-                .await
-                .is_err()
-        );
+        assert!(provider
+            .cancel_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                cancelled.as_str(),
+            )
+            .await
+            .is_err());
+        assert!(provider
+            .preview_staged_link(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                cancelled.as_str(),
+            )
+            .await
+            .is_err());
         let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         let denied = provider
             .confirm_staged_link(
@@ -1337,18 +1325,16 @@ mod tests {
             .await
             .unwrap();
         let now = unix_now().unwrap();
-        assert!(
-            link_candidate_store::preview(
-                db,
-                &provider.config,
-                &other_actor,
-                stale.as_str(),
-                now + 300,
-                auth.config.idle_timeout_secs,
-            )
-            .await
-            .is_err()
-        );
+        assert!(link_candidate_store::preview(
+            db,
+            &provider.config,
+            &other_actor,
+            stale.as_str(),
+            now + 300,
+            auth.config.idle_timeout_secs,
+        )
+        .await
+        .is_err());
         let expired = link_candidate_store::consume(
             db,
             &provider.config,
@@ -1371,18 +1357,16 @@ mod tests {
             .await
             .unwrap();
         auth.logout(Some(&other.token)).await.unwrap();
-        assert!(
-            link_candidate_store::preview(
-                db,
-                &provider.config,
-                &other_actor,
-                stale.as_str(),
-                unix_now().unwrap(),
-                auth.config.idle_timeout_secs,
-            )
-            .await
-            .is_err()
-        );
+        assert!(link_candidate_store::preview(
+            db,
+            &provider.config,
+            &other_actor,
+            stale.as_str(),
+            unix_now().unwrap(),
+            auth.config.idle_timeout_secs,
+        )
+        .await
+        .is_err());
         let denied = link_candidate_store::consume(
             db,
             &provider.config,
