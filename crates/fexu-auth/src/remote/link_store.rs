@@ -571,8 +571,12 @@ mod tests {
         );
         assert_ne!(left.is_ok(), right.is_ok());
         let last = if left.is_ok() { third } else { second };
-        assert!(unlink_bound(db, &actor, last, deadline, idle).await.is_err());
-        assert!(unlink_bound(db, &actor, foreign_link, deadline, idle).await.is_err());
+        assert!(unlink_bound(db, &actor, last, deadline, idle)
+            .await
+            .is_err());
+        assert!(unlink_bound(db, &actor, foreign_link, deadline, idle)
+            .await
+            .is_err());
         assert_eq!(
             resolve(db, &claims(issuer, "foreign")).await.unwrap(),
             foreign.id
@@ -596,15 +600,21 @@ mod tests {
         ))
         .await
         .unwrap();
-        assert!(unlink_bound(db, &actor, last, unix_now().unwrap(), idle).await.is_err());
-        unlink_bound(db, &actor, last, deadline, idle).await.unwrap();
+        assert!(unlink_bound(db, &actor, last, unix_now().unwrap(), idle)
+            .await
+            .is_err());
+        unlink_bound(db, &actor, last, deadline, idle)
+            .await
+            .unwrap();
         assert!(resolve(db, &claims(issuer, "keep")).await.is_err());
         assert!(resolve(db, &claims(issuer, "another")).await.is_err());
         assert!(auth.login(email, &password, "unlink").await.is_ok());
 
         let stale = seed_id(db, owner.id, issuer, "stale").await.unwrap();
         auth.logout(Some(&issued.token)).await.unwrap();
-        assert!(unlink_bound(db, &actor, stale, deadline, idle).await.is_err());
+        assert!(unlink_bound(db, &actor, stale, deadline, idle)
+            .await
+            .is_err());
         assert_eq!(
             resolve(db, &claims(issuer, "stale")).await.unwrap(),
             owner.id
