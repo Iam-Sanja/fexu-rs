@@ -221,422 +221,11 @@ pub(super) async fn unlink(
 // Do not disclose or log the stored credential.
 fn has_password(encoded: &str) -> bool {
     encoded.starts_with("$argon2id$")
-        && encoded.split('
-    use super::*;
-    use crate::{AuthConfig, AuthService};
-    use fexu_db::driver::DatabaseConnection;
-
-    fn claims(issuer: &str, subject: &str) -> ValidatedClaims {
-        ValidatedClaims {
-            issuer: issuer.to_owned(),
-            subject: subject.to_owned(),
-            expires_at: 1000,
-            jwt_id: None,
-        }
-    }
-
-    // Test fixture only. Production link writes need explicit reauthentication.
-    async fn seed_id(
-        db: &DatabaseConnection,
-        user: Uuid,
-        issuer: &str,
-        subject: &str,
-    ) -> Option<Uuid> {
-        let backend = db.get_database_backend();
-        let sql = "INSERT INTO _fexu_oidc_links \
-            (id,user_id,issuer,subject,created_at) VALUES ($1,$2,$3,$4,$5)";
-        let id = Uuid::new_v4();
-        let values = [
-            uuid_value(backend, id),
-            uuid_value(backend, user),
-            issuer.to_owned().into(),
-            subject.to_owned().into(),
-            100_i64.into(),
-        ];
-        db.execute(Statement::from_sql_and_values(backend, sql, values))
-            .await
-            .ok()
-            .map(|_| id)
-    }
-
-    async fn seed(db: &DatabaseConnection, user: Uuid, issuer: &str, subject: &str) -> bool {
-        seed_id(db, user, issuer, subject).await.is_some()
-    }
-
-    async fn contract(db: &DatabaseConnection) {
-        crate::apply_migrations(db).await.unwrap();
-        let auth = AuthService::new(db.clone(), AuthConfig::development());
-        let password = Uuid::new_v4().simple().to_string();
-        let first = auth
-            .create_user("first@example.test", &password, false, false)
-            .await
-            .unwrap();
-        let second = auth
-            .create_user("second@example.test", &password, true, true)
-            .await
-            .unwrap();
-        let issuer = "https://identity.example.test";
-        let other = "https://other.example.test";
-        let subject = "first@example.test";
-        let identity = claims(issuer, subject);
-        assert!(resolve(db, &identity).await.is_err());
-        assert!(seed(db, first.id, issuer, subject).await);
-        assert!(!seed(db, second.id, issuer, subject).await);
-        assert!(seed(db, second.id, other, subject).await);
-        assert_eq!(resolve(db, &identity).await.unwrap(), first.id);
-        let foreign = claims(other, subject);
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-        for invalid in [
-            claims("https://IDENTITY.example.test", subject),
-            claims(issuer, "FIRST@example.test"),
-            claims(issuer, "second@example.test"),
-            claims("https://unknown.example.test", subject),
-        ] {
-            assert!(resolve(db, &invalid).await.is_err());
-        }
-        crate::store::set_active(db, first.id, false, 101)
-            .await
-            .unwrap();
-        assert!(resolve(db, &identity).await.is_err());
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-        let local = crate::store::find_user_by_id(db, first.id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!local.is_active);
-        assert!(!local.is_staff);
-        assert!(!local.is_superuser);
-        assert_eq!(local.email, subject);
-
-        // A disabled user can be reactivated locally, but closing the account
-        // must remove links permanently, not merely hide them while disabled.
-        crate::store::set_active(db, first.id, true, 102)
-            .await
-            .unwrap();
-        let another = claims(issuer, "another-subject");
-        assert!(seed(db, first.id, issuer, "another-subject").await);
-        let issued = auth
-            .login("first@example.test", &password, "oidc-close")
-            .await
-            .unwrap();
-        let actor = auth.authenticate_token(&issued.token).await.unwrap();
-        let wrong = Uuid::new_v4().simple().to_string();
-        assert!(auth.close_account(&actor, &wrong).await.is_err());
-        assert_eq!(resolve(db, &identity).await.unwrap(), first.id);
-        assert_eq!(resolve(db, &another).await.unwrap(), first.id);
-        auth.close_account(&actor, &password).await.unwrap();
-        assert!(auth.authenticate_token(&issued.token).await.is_err());
-        let closed = crate::store::find_user_by_id(db, first.id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!closed.is_active);
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-        crate::store::set_active(db, first.id, true, 103)
-            .await
-            .unwrap();
-        assert!(resolve(db, &identity).await.is_err());
-        assert!(resolve(db, &another).await.is_err());
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-    }
-
-    async fn unlink_contract(db: &DatabaseConnection) {
-        crate::apply_migrations(db).await.unwrap();
-        let auth = AuthService::new(db.clone(), AuthConfig::development());
-        let password = crate::password::ephemeral_password();
-        let email = "unlink-owner@example.test";
-        let foreign_email = "unlink-foreign@example.test";
-        let owner = auth.create_user(email, &password, false, false).await.unwrap();
-        let foreign = auth
-            .create_user(foreign_email, &password, true, true)
-            .await
-            .unwrap();
-        let issued = auth.login(email, &password, "unlink").await.unwrap();
-        let actor = auth.authenticate_token(&issued.token).await.unwrap();
-        let other = auth.login(foreign_email, &password, "unlink").await.unwrap();
-        let other_actor = auth.authenticate_token(&other.token).await.unwrap();
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            axum::http::header::COOKIE,
-            issued.cookie.split(';').next().unwrap().parse().unwrap(),
-        );
-        let mut foreign_headers = HeaderMap::new();
-        foreign_headers.insert(
-            axum::http::header::COOKIE,
-            other.cookie.split(';').next().unwrap().parse().unwrap(),
-        );
-        let issuer = "https://issuer.example.test";
-        let first = seed_id(db, owner.id, issuer, "remove").await.unwrap();
-        let second = seed_id(db, owner.id, issuer, "keep").await.unwrap();
-        let foreign_link = seed_id(db, foreign.id, issuer, "foreign").await.unwrap();
-        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
-        for (request_headers, method, csrf, confirmed) in [
-            (&headers, &Method::GET, issued.csrf_token.as_str(), true),
-            (&headers, &Method::POST, "", true),
-            (&headers, &Method::POST, issued.csrf_token.as_str(), false),
-            (&foreign_headers, &Method::POST, other.csrf_token.as_str(), true),
-        ] {
-            let denied = unlink(
-                &auth,
-                request_headers,
-                method,
-                UnlinkConfirmation {
-                    link_id: first,
-                    csrf,
-                    proof: &proof.proof,
-                    confirmed,
-                },
-            )
-            .await;
-            assert!(denied.is_err());
-        }
-        let foreign_proof = auth
-            .reauthenticate(&other_actor, &password, None)
-            .await
-            .unwrap();
-        let denied = unlink(
-            &auth,
-            &foreign_headers,
-            &Method::POST,
-            UnlinkConfirmation {
-                link_id: first,
-                csrf: &other.csrf_token,
-                proof: &foreign_proof.proof,
-                confirmed: true,
-            },
-        )
-        .await;
-        assert!(denied.is_err());
-        assert_eq!(resolve(db, &claims(issuer, "remove")).await.unwrap(), owner.id);
-        unlink(
-            &auth,
-            &headers,
-            &Method::POST,
-            UnlinkConfirmation {
-                link_id: first,
-                csrf: &issued.csrf_token,
-                proof: &proof.proof,
-                confirmed: true,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(resolve(db, &claims(issuer, "remove")).await.is_err());
-        let replay = unlink(
-            &auth,
-            &headers,
-            &Method::POST,
-            UnlinkConfirmation {
-                link_id: second,
-                csrf: &issued.csrf_token,
-                proof: &proof.proof,
-                confirmed: true,
-            },
-        )
-        .await;
-        assert!(replay.is_err());
-        assert_eq!(resolve(db, &claims(issuer, "keep")).await.unwrap(), owner.id);
-        assert_eq!(resolve(db, &claims(issuer, "foreign")).await.unwrap(), foreign.id);
-        let local = auth.authenticate_token(&issued.token).await.unwrap();
-        assert_eq!(local.email, email);
-        assert!(!local.is_staff);
-        assert!(!local.is_superuser);
-
-        // Model the database boundary after a formerly valid proof: a broken
-        // or missing password must never allow removing the final identity.
-        let backend = db.get_database_backend();
-        db.execute(Statement::from_sql_and_values(
-            backend,
-            "UPDATE _fexu_users SET password_hash=$1 WHERE id=$2",
-            ["".to_owned().into(), uuid_value(backend, owner.id)],
-        ))
-        .await
-        .unwrap();
-        let third = seed_id(db, owner.id, issuer, "another").await.unwrap();
-        let deadline = unix_now().unwrap() + 300;
-        let idle = auth.config.idle_timeout_secs;
-        let (left, right) = tokio::join!(
-            unlink_bound(db, &actor, second, deadline, idle),
-            unlink_bound(db, &actor, third, deadline, idle),
-        );
-        assert_ne!(left.is_ok(), right.is_ok());
-        let last = if left.is_ok() { third } else { second };
-        assert!(unlink_bound(db, &actor, last, deadline, idle).await.is_err());
-        assert!(unlink_bound(db, &actor, foreign_link, deadline, idle).await.is_err());
-        assert_eq!(resolve(db, &claims(issuer, "foreign")).await.unwrap(), foreign.id);
-        let current = crate::store::find_user_by_id(db, owner.id).await.unwrap().unwrap();
-        assert!(current.is_active);
-        assert_eq!(current.email, email);
-        assert!(auth.authenticate_token(&issued.token).await.is_ok());
-
-        // Restore a valid local password, then the final link can be removed.
-        db.execute(Statement::from_sql_and_values(
-            backend,
-            "UPDATE _fexu_users SET password_hash=$1 WHERE id=$2",
-            [crate::password::hash_password(&password).unwrap().into(), uuid_value(backend, owner.id)],
-        ))
-        .await
-        .unwrap();
-        assert!(unlink_bound(db, &actor, last, unix_now().unwrap(), idle).await.is_err());
-        unlink_bound(db, &actor, last, deadline, idle).await.unwrap();
-        assert!(resolve(db, &claims(issuer, "keep")).await.is_err());
-        assert!(resolve(db, &claims(issuer, "another")).await.is_err());
-        assert!(auth.login(email, &password, "unlink").await.is_ok());
-
-        let stale = seed_id(db, owner.id, issuer, "stale").await.unwrap();
-        auth.logout(Some(&issued.token)).await.unwrap();
-        assert!(unlink_bound(db, &actor, stale, deadline, idle).await.is_err());
-        assert_eq!(resolve(db, &claims(issuer, "stale")).await.unwrap(), owner.id);
-    }
-
-    #[tokio::test]
-    async fn sqlite_oidc_link_store() {
-        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
-        contract(&db).await;
-        unlink_contract(&db).await;
-    }
-
-    #[tokio::test]
-    #[ignore = "requires disposable PostgreSQL"]
-    async fn postgres_oidc_link_store() {
-        let url = std::env::var("DATABASE_URL").unwrap();
-        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
-        let db = fexu_db::connect(fixture.url()).await.unwrap();
-        contract(&db).await;
-        unlink_contract(&db).await;
-        db.close().await.unwrap();
-        fixture.drop_database().await.unwrap();
-    }
-}
-).count() == 6
-        && encoded.rsplit('
-    use super::*;
-    use crate::{AuthConfig, AuthService};
-    use fexu_db::driver::DatabaseConnection;
-
-    fn claims(issuer: &str, subject: &str) -> ValidatedClaims {
-        ValidatedClaims {
-            issuer: issuer.to_owned(),
-            subject: subject.to_owned(),
-            expires_at: 1000,
-            jwt_id: None,
-        }
-    }
-
-    // Test fixture only. Production link writes need explicit reauthentication.
-    async fn seed(db: &DatabaseConnection, user: Uuid, issuer: &str, subject: &str) -> bool {
-        let backend = db.get_database_backend();
-        let sql = "INSERT INTO _fexu_oidc_links \
-            (id,user_id,issuer,subject,created_at) VALUES ($1,$2,$3,$4,$5)";
-        let values = [
-            uuid_value(backend, Uuid::new_v4()),
-            uuid_value(backend, user),
-            issuer.to_owned().into(),
-            subject.to_owned().into(),
-            100_i64.into(),
-        ];
-        db.execute(Statement::from_sql_and_values(backend, sql, values))
-            .await
-            .is_ok()
-    }
-
-    async fn contract(db: &DatabaseConnection) {
-        crate::apply_migrations(db).await.unwrap();
-        let auth = AuthService::new(db.clone(), AuthConfig::development());
-        let password = Uuid::new_v4().simple().to_string();
-        let first = auth
-            .create_user("first@example.test", &password, false, false)
-            .await
-            .unwrap();
-        let second = auth
-            .create_user("second@example.test", &password, true, true)
-            .await
-            .unwrap();
-        let issuer = "https://identity.example.test";
-        let other = "https://other.example.test";
-        let subject = "first@example.test";
-        let identity = claims(issuer, subject);
-        assert!(resolve(db, &identity).await.is_err());
-        assert!(seed(db, first.id, issuer, subject).await);
-        assert!(!seed(db, second.id, issuer, subject).await);
-        assert!(seed(db, second.id, other, subject).await);
-        assert_eq!(resolve(db, &identity).await.unwrap(), first.id);
-        let foreign = claims(other, subject);
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-        for invalid in [
-            claims("https://IDENTITY.example.test", subject),
-            claims(issuer, "FIRST@example.test"),
-            claims(issuer, "second@example.test"),
-            claims("https://unknown.example.test", subject),
-        ] {
-            assert!(resolve(db, &invalid).await.is_err());
-        }
-        crate::store::set_active(db, first.id, false, 101)
-            .await
-            .unwrap();
-        assert!(resolve(db, &identity).await.is_err());
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-        let local = crate::store::find_user_by_id(db, first.id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!local.is_active);
-        assert!(!local.is_staff);
-        assert!(!local.is_superuser);
-        assert_eq!(local.email, subject);
-
-        // A disabled user can be reactivated locally, but closing the account
-        // must remove links permanently, not merely hide them while disabled.
-        crate::store::set_active(db, first.id, true, 102)
-            .await
-            .unwrap();
-        let another = claims(issuer, "another-subject");
-        assert!(seed(db, first.id, issuer, "another-subject").await);
-        let issued = auth
-            .login("first@example.test", &password, "oidc-close")
-            .await
-            .unwrap();
-        let actor = auth.authenticate_token(&issued.token).await.unwrap();
-        let wrong = Uuid::new_v4().simple().to_string();
-        assert!(auth.close_account(&actor, &wrong).await.is_err());
-        assert_eq!(resolve(db, &identity).await.unwrap(), first.id);
-        assert_eq!(resolve(db, &another).await.unwrap(), first.id);
-        auth.close_account(&actor, &password).await.unwrap();
-        assert!(auth.authenticate_token(&issued.token).await.is_err());
-        let closed = crate::store::find_user_by_id(db, first.id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(!closed.is_active);
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-        crate::store::set_active(db, first.id, true, 103)
-            .await
-            .unwrap();
-        assert!(resolve(db, &identity).await.is_err());
-        assert!(resolve(db, &another).await.is_err());
-        assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
-    }
-
-    #[tokio::test]
-    async fn sqlite_oidc_link_store() {
-        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
-        contract(&db).await;
-        unlink_contract(&db).await;
-    }
-
-    #[tokio::test]
-    #[ignore = "requires disposable PostgreSQL"]
-    async fn postgres_oidc_link_store() {
-        let url = std::env::var("DATABASE_URL").unwrap();
-        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
-        let db = fexu_db::connect(fixture.url()).await.unwrap();
-        contract(&db).await;
-        unlink_contract(&db).await;
-        db.close().await.unwrap();
-        fixture.drop_database().await.unwrap();
-    }
-}
-).next().is_some_and(|part| !part.is_empty())
+        && encoded.split('$').count() == 6
+        && encoded
+            .rsplit('$')
+            .next()
+            .is_some_and(|part| !part.is_empty())
         && argon2::password_hash::phc::PasswordHash::new(encoded).is_ok()
 }
 
@@ -839,6 +428,187 @@ mod tests {
         assert!(resolve(db, &identity).await.is_err());
         assert!(resolve(db, &another).await.is_err());
         assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
+    }
+
+    async fn unlink_contract(db: &DatabaseConnection) {
+        crate::apply_migrations(db).await.unwrap();
+        let auth = AuthService::new(db.clone(), AuthConfig::development());
+        let password = crate::password::ephemeral_password();
+        let email = "unlink-owner@example.test";
+        let foreign_email = "unlink-foreign@example.test";
+        let owner = auth
+            .create_user(email, &password, false, false)
+            .await
+            .unwrap();
+        let foreign = auth
+            .create_user(foreign_email, &password, true, true)
+            .await
+            .unwrap();
+        let issued = auth.login(email, &password, "unlink").await.unwrap();
+        let actor = auth.authenticate_token(&issued.token).await.unwrap();
+        let other = auth
+            .login(foreign_email, &password, "unlink")
+            .await
+            .unwrap();
+        let other_actor = auth.authenticate_token(&other.token).await.unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            issued.cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        let mut foreign_headers = HeaderMap::new();
+        foreign_headers.insert(
+            axum::http::header::COOKIE,
+            other.cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        let issuer = "https://issuer.example.test";
+        let first = seed_id(db, owner.id, issuer, "remove").await.unwrap();
+        let second = seed_id(db, owner.id, issuer, "keep").await.unwrap();
+        let foreign_link = seed_id(db, foreign.id, issuer, "foreign").await.unwrap();
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
+        for (request_headers, method, csrf, confirmed) in [
+            (&headers, &Method::GET, issued.csrf_token.as_str(), true),
+            (&headers, &Method::POST, "", true),
+            (&headers, &Method::POST, issued.csrf_token.as_str(), false),
+            (
+                &foreign_headers,
+                &Method::POST,
+                other.csrf_token.as_str(),
+                true,
+            ),
+        ] {
+            let denied = unlink(
+                &auth,
+                request_headers,
+                method,
+                UnlinkConfirmation {
+                    link_id: first,
+                    csrf,
+                    proof: &proof.proof,
+                    confirmed,
+                },
+            )
+            .await;
+            assert!(denied.is_err());
+        }
+        let foreign_proof = auth
+            .reauthenticate(&other_actor, &password, None)
+            .await
+            .unwrap();
+        let denied = unlink(
+            &auth,
+            &foreign_headers,
+            &Method::POST,
+            UnlinkConfirmation {
+                link_id: first,
+                csrf: &other.csrf_token,
+                proof: &foreign_proof.proof,
+                confirmed: true,
+            },
+        )
+        .await;
+        assert!(denied.is_err());
+        assert_eq!(
+            resolve(db, &claims(issuer, "remove")).await.unwrap(),
+            owner.id
+        );
+        unlink(
+            &auth,
+            &headers,
+            &Method::POST,
+            UnlinkConfirmation {
+                link_id: first,
+                csrf: &issued.csrf_token,
+                proof: &proof.proof,
+                confirmed: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(resolve(db, &claims(issuer, "remove")).await.is_err());
+        let replay = unlink(
+            &auth,
+            &headers,
+            &Method::POST,
+            UnlinkConfirmation {
+                link_id: second,
+                csrf: &issued.csrf_token,
+                proof: &proof.proof,
+                confirmed: true,
+            },
+        )
+        .await;
+        assert!(replay.is_err());
+        assert_eq!(
+            resolve(db, &claims(issuer, "keep")).await.unwrap(),
+            owner.id
+        );
+        assert_eq!(
+            resolve(db, &claims(issuer, "foreign")).await.unwrap(),
+            foreign.id
+        );
+        let local = auth.authenticate_token(&issued.token).await.unwrap();
+        assert_eq!(local.email, email);
+        assert!(!local.is_staff);
+        assert!(!local.is_superuser);
+
+        // Model the database boundary after a formerly valid proof: a broken
+        // or missing password must never allow removing the final identity.
+        let backend = db.get_database_backend();
+        db.execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE _fexu_users SET password_hash=$1 WHERE id=$2",
+            ["".to_owned().into(), uuid_value(backend, owner.id)],
+        ))
+        .await
+        .unwrap();
+        let third = seed_id(db, owner.id, issuer, "another").await.unwrap();
+        let deadline = unix_now().unwrap() + 300;
+        let idle = auth.config.idle_timeout_secs;
+        let (left, right) = tokio::join!(
+            unlink_bound(db, &actor, second, deadline, idle),
+            unlink_bound(db, &actor, third, deadline, idle),
+        );
+        assert_ne!(left.is_ok(), right.is_ok());
+        let last = if left.is_ok() { third } else { second };
+        assert!(unlink_bound(db, &actor, last, deadline, idle).await.is_err());
+        assert!(unlink_bound(db, &actor, foreign_link, deadline, idle).await.is_err());
+        assert_eq!(
+            resolve(db, &claims(issuer, "foreign")).await.unwrap(),
+            foreign.id
+        );
+        let current = crate::store::find_user_by_id(db, owner.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(current.is_active);
+        assert_eq!(current.email, email);
+        assert!(auth.authenticate_token(&issued.token).await.is_ok());
+
+        // Restore a valid local password, then the final link can be removed.
+        db.execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE _fexu_users SET password_hash=$1 WHERE id=$2",
+            [
+                crate::password::hash_password(&password).unwrap().into(),
+                uuid_value(backend, owner.id),
+            ],
+        ))
+        .await
+        .unwrap();
+        assert!(unlink_bound(db, &actor, last, unix_now().unwrap(), idle).await.is_err());
+        unlink_bound(db, &actor, last, deadline, idle).await.unwrap();
+        assert!(resolve(db, &claims(issuer, "keep")).await.is_err());
+        assert!(resolve(db, &claims(issuer, "another")).await.is_err());
+        assert!(auth.login(email, &password, "unlink").await.is_ok());
+
+        let stale = seed_id(db, owner.id, issuer, "stale").await.unwrap();
+        auth.logout(Some(&issued.token)).await.unwrap();
+        assert!(unlink_bound(db, &actor, stale, deadline, idle).await.is_err());
+        assert_eq!(
+            resolve(db, &claims(issuer, "stale")).await.unwrap(),
+            owner.id
+        );
     }
 
     #[tokio::test]
