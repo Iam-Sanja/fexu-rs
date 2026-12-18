@@ -97,7 +97,9 @@ impl LinkCallbackClaims {
         if method != Method::POST || !confirmed {
             return Err(AuthError::InvalidCredentials);
         }
-        let actor = auth.authenticate_browser_form(headers, method, csrf).await?;
+        let actor = auth
+            .authenticate_browser_form(headers, method, csrf)
+            .await?;
         let BrowserActor::User(actor) = actor else {
             return Err(AuthError::InvalidCredentials);
         };
@@ -856,7 +858,9 @@ mod tests {
 
         let mut expired = grant(&actor, "expired");
         expired.deadline = unix_now().unwrap();
-        assert!(link_store::insert_confirmed(db, expired, idle).await.is_err());
+        assert!(link_store::insert_confirmed(db, expired, idle)
+            .await
+            .is_err());
         let mut wrong_owner = grant(&actor, "wrong-owner");
         wrong_owner.candidate.session_id = other_actor.session_id;
         let denied = link_store::insert_confirmed(db, wrong_owner, idle).await;
