@@ -7,6 +7,7 @@ use super::config::ProviderConfig;
 use super::discovery::Discovery;
 use super::id_token::{Algorithm, ParsedJws};
 use super::jwks_cache::JwksCache;
+use super::link_candidate_store::{self, CandidateRecord, ConfirmationHandle};
 use super::link_store;
 use super::linking::PendingLink;
 use super::token_request::{TokenEndpoint, TokenRequest};
@@ -48,6 +49,8 @@ pub(super) struct LinkCallbackClaims {
     user_id: Uuid,
     session_id: Uuid,
     transaction_expires_at: i64,
+    client_id: String,
+    redirect_uri: String,
 }
 
 // Only the explicit browser confirmation below can construct this write grant.
@@ -83,6 +86,41 @@ impl std::fmt::Debug for LinkCallbackClaims {
 
 #[allow(dead_code)]
 impl LinkCallbackClaims {
+    // Drop all token material; only the identity and local binding cross requests.
+    async fn stage(self, auth: &AuthService) -> Result<ConfirmationHandle, AuthError> {
+        let now = unix_now()?;
+        let expires_at = self
+            .transaction_expires_at
+            .min(self.claims.expires_at)
+            .min(now.saturating_add(300));
+        let record = CandidateRecord {
+            user_id: self.user_id,
+            session_id: self.session_id,
+            issuer: self.claims.issuer,
+            subject: self.claims.subject,
+            client_id: self.client_id,
+            redirect_uri: self.redirect_uri,
+            expires_at,
+        };
+        link_candidate_store::insert(&auth.db, record, now, auth.config.idle_timeout_secs).await
+    }
+
+    fn from_record(record: CandidateRecord) -> Self {
+        Self {
+            claims: ValidatedClaims {
+                issuer: record.issuer,
+                subject: record.subject,
+                expires_at: record.expires_at,
+                jwt_id: None,
+            },
+            user_id: record.user_id,
+            session_id: record.session_id,
+            transaction_expires_at: record.expires_at,
+            client_id: record.client_id,
+            redirect_uri: record.redirect_uri,
+        }
+    }
+
     // The candidate is server-owned and consumed by value. A future route
     // must keep it server-side across the explicit confirmation request.
     pub(super) async fn confirm(
@@ -141,6 +179,14 @@ impl LinkCallbackClaims {
         }
         Ok(())
     }
+}
+
+#[allow(dead_code)]
+pub(super) struct LinkConfirmation<'a> {
+    pub(super) handle: &'a str,
+    pub(super) csrf: &'a str,
+    pub(super) proof: &'a str,
+    pub(super) confirmed: bool,
 }
 
 impl std::fmt::Debug for Provider {
@@ -248,6 +294,57 @@ impl Provider {
             .await
     }
 
+    pub(super) async fn callback_link_for_confirmation(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        query: &str,
+    ) -> Result<ConfirmationHandle, AuthError> {
+        self.callback_link(auth, headers, method, query)
+            .await?
+            .stage(auth)
+            .await
+    }
+
+    pub(super) async fn confirm_staged_link(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        confirmation: LinkConfirmation<'_>,
+    ) -> Result<Uuid, AuthError> {
+        if method != Method::POST || !confirmation.confirmed {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let actor = auth
+            .authenticate_browser_form(headers, method, confirmation.csrf)
+            .await?;
+        let BrowserActor::User(actor) = actor else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        let record = link_candidate_store::consume(
+            &auth.db,
+            &self.config,
+            &actor,
+            confirmation.handle,
+            unix_now()?,
+            auth.config.idle_timeout_secs,
+        )
+        .await?;
+        // Consumption is irreversible even when proof validation or link write fails.
+        LinkCallbackClaims::from_record(record)
+            .confirm(
+                auth,
+                headers,
+                method,
+                confirmation.csrf,
+                confirmation.proof,
+                confirmation.confirmed,
+            )
+            .await
+    }
+
     async fn callback_link_with_exchange<F, Fut>(
         &self,
         auth: &AuthService,
@@ -294,6 +391,8 @@ impl Provider {
             user_id: result.pending.user_id(),
             session_id: pending.session_id,
             transaction_expires_at: pending.expires_at,
+            client_id: pending.client_id.clone(),
+            redirect_uri: pending.redirect_uri.clone(),
         })
     }
 
@@ -606,6 +705,18 @@ mod tests {
         assert_eq!(format!("{accepted:?}"), "LinkCallbackClaims([redacted])");
         let link = super::super::link_store::resolve(&auth.db, &accepted.claims).await;
         assert!(link.is_err());
+        let staged = accepted.stage(&auth).await.unwrap();
+        let recovered = link_candidate_store::consume(
+            &auth.db,
+            &provider.config,
+            &actor,
+            staged.as_str(),
+            unix_now().unwrap(),
+            auth.config.idle_timeout_secs,
+        )
+        .await
+        .unwrap();
+        assert_eq!(recovered.subject, "fixture-subject");
 
         let replay = provider
             .callback_link_with_exchange(&auth, &headers, &Method::GET, &query, |_| async {
@@ -717,6 +828,8 @@ mod tests {
             user_id: actor.id,
             session_id: actor.session_id,
             transaction_expires_at: now + 600,
+            client_id: config("client").client_id().to_owned(),
+            redirect_uri: config("client").redirect_uri().to_owned(),
         }
     }
 
@@ -901,6 +1014,152 @@ mod tests {
         let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
         let db = fexu_db::connect(fixture.url()).await.unwrap();
         confirmation_contract(&db).await;
+        db.close().await.unwrap();
+        fixture.drop_database().await.unwrap();
+    }
+
+    async fn staged_contract(db: &fexu_db::driver::DatabaseConnection) {
+        use fexu_db::driver::{ConnectionTrait, Statement};
+
+        crate::apply_migrations(db).await.unwrap();
+        let auth_config = crate::AuthConfig::development();
+        let auth = AuthService::new(db.clone(), auth_config.clone());
+        let password = Uuid::new_v4().simple().to_string();
+        let email = "staged-link@example.test";
+        auth.create_user(email, &password, false, false)
+            .await
+            .unwrap();
+        let (issued, headers) = link_browser(&auth, email, &password).await;
+        let actor = auth.authenticate_token(&issued.token).await.unwrap();
+        let (other, foreign) = link_browser(&auth, email, &password).await;
+        let other_actor = auth.authenticate_token(&other.token).await.unwrap();
+        let identity = candidate(&actor, "staged").claims;
+        let handle = candidate(&actor, "staged").stage(&auth).await.unwrap();
+        assert_eq!(format!("{handle:?}"), "ConfirmationHandle([redacted])");
+        assert_eq!(handle.as_str().len(), 43);
+        let row = db
+            .query_one(Statement::from_sql_and_values(
+                db.get_database_backend(),
+                "SELECT handle_hash FROM _fexu_oidc_link_candidates WHERE handle_hash=$1",
+                [crate::service::digest(handle.as_str()).into()],
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        let stored: String = row.try_get("", "handle_hash").unwrap();
+        assert_ne!(stored, handle.as_str());
+        assert!(link_store::resolve(db, &identity).await.is_err());
+
+        // Recreate the service and provider with the same deployment configuration.
+        // The confirmation depends on the durable row, not an in-memory candidate.
+        let auth = AuthService::new(db.clone(), auth_config);
+        let provider = provider();
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
+        for (request_headers, method, csrf, confirmed) in [
+            (&headers, &Method::GET, issued.csrf_token.as_str(), true),
+            (&headers, &Method::POST, "", true),
+            (&headers, &Method::POST, issued.csrf_token.as_str(), false),
+            (&foreign, &Method::POST, other.csrf_token.as_str(), true),
+        ] {
+            let denied = provider
+                .confirm_staged_link(
+                    &auth,
+                    request_headers,
+                    method,
+                    LinkConfirmation {
+                        handle: handle.as_str(),
+                        csrf,
+                        proof: &proof.proof,
+                        confirmed,
+                    },
+                )
+                .await;
+            assert!(denied.is_err());
+        }
+
+        let wrong_provider = config("other-client");
+        let denied = link_candidate_store::consume(
+            db,
+            &wrong_provider,
+            &actor,
+            handle.as_str(),
+            unix_now().unwrap(),
+            auth.config.idle_timeout_secs,
+        )
+        .await;
+        assert!(denied.is_err());
+
+        let confirmation = || LinkConfirmation {
+            handle: handle.as_str(),
+            csrf: &issued.csrf_token,
+            proof: &proof.proof,
+            confirmed: true,
+        };
+        let (left, right) = tokio::join!(
+            provider.confirm_staged_link(&auth, &headers, &Method::POST, confirmation()),
+            provider.confirm_staged_link(&auth, &headers, &Method::POST, confirmation()),
+        );
+        assert_ne!(left.is_ok(), right.is_ok());
+        assert_eq!(link_store::resolve(db, &identity).await.unwrap(), actor.id);
+        let denied = provider
+            .confirm_staged_link(&auth, &headers, &Method::POST, confirmation())
+            .await;
+        assert!(denied.is_err());
+
+        let stale = candidate(&other_actor, "expired")
+            .stage(&auth)
+            .await
+            .unwrap();
+        let now = unix_now().unwrap();
+        let expired = link_candidate_store::consume(
+            db,
+            &provider.config,
+            &other_actor,
+            stale.as_str(),
+            now + 300,
+            auth.config.idle_timeout_secs,
+        )
+        .await;
+        assert!(expired.is_err());
+        assert_eq!(
+            link_candidate_store::purge_expired(db, now + 300, 100)
+                .await
+                .unwrap(),
+            1
+        );
+
+        let stale = candidate(&other_actor, "logged-out")
+            .stage(&auth)
+            .await
+            .unwrap();
+        auth.logout(Some(&other.token)).await.unwrap();
+        let denied = link_candidate_store::consume(
+            db,
+            &provider.config,
+            &other_actor,
+            stale.as_str(),
+            unix_now().unwrap(),
+            auth.config.idle_timeout_secs,
+        )
+        .await;
+        assert!(denied.is_err());
+        let denied = candidate(&other_actor, "revoked").stage(&auth).await;
+        assert!(denied.is_err());
+    }
+
+    #[tokio::test]
+    async fn sqlite_oidc_link_candidates() {
+        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
+        staged_contract(&db).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn postgres_oidc_link_candidates() {
+        let url = std::env::var("DATABASE_URL").unwrap();
+        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+        let db = fexu_db::connect(fixture.url()).await.unwrap();
+        staged_contract(&db).await;
         db.close().await.unwrap();
         fixture.drop_database().await.unwrap();
     }
