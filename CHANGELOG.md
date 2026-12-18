@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Compose typed authenticated OIDC linking token exchange and signed claims validation with post-exchange live browser binding checks; no link write or session issuance.
+
 - Add private authenticated OIDC browser start and separate single-use linking callback preflight; reject anonymous or foreign session state.
 
 - Persist and atomically consume authenticated OIDC linking transactions with live session ownership checks.

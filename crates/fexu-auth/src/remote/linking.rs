@@ -79,6 +79,15 @@ impl LinkingMaterial {
 
 #[allow(dead_code)]
 impl PendingLink {
+    pub(super) fn user_id(&self) -> Uuid {
+        self.user_id
+    }
+
+    // Borrow only: linking material must not become an anonymous transaction.
+    pub(super) fn authorization(&self) -> &PendingAuthorization {
+        &self.authorization
+    }
+
     // Pure binding check, not atomic state consumption or session validation.
     pub(super) fn matches_callback(
         &self,
