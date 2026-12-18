@@ -1,6 +1,7 @@
 //! Internal callback preflight; no token request or identity verification.
 
 use super::config::ProviderConfig;
+use super::linking::{self, PendingLink};
 use super::transaction::PendingAuthorization;
 use super::transaction_store;
 use crate::anonymous::BrowserActor;
@@ -34,6 +35,26 @@ impl ExchangeInput {
 
     pub(super) fn pending(&self) -> &PendingAuthorization {
         &self.pending
+    }
+}
+
+// A linking callback cannot be passed to the anonymous token exchange.
+#[allow(dead_code)]
+pub(super) struct LinkExchangeInput {
+    code: String,
+    pending: PendingLink,
+}
+
+impl std::fmt::Debug for LinkExchangeInput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("LinkExchangeInput([redacted])")
+    }
+}
+
+#[allow(dead_code)]
+impl LinkExchangeInput {
+    pub(super) fn into_parts(self) -> (String, PendingLink) {
+        (self.code, self.pending)
     }
 }
 
@@ -104,12 +125,7 @@ pub(super) async fn prepare_query(
     method: &Method,
     query: &str,
 ) -> Result<ExchangeInput, AuthError> {
-    let pairs = parse_query(query)?;
-    if let Some(issuer) = pairs.get("iss") {
-        if issuer != config.issuer() {
-            return Err(AuthError::InvalidCredentials);
-        }
-    }
+    let pairs = provider_query(config, query)?;
     prepare(
         auth,
         config,
@@ -134,6 +150,43 @@ pub(super) async fn prepare(
     state: Option<&str>,
     provider_error: Option<&str>,
 ) -> Result<ExchangeInput, AuthError> {
+    let (code, state) = validate_response(method, code, state, provider_error)?;
+
+    // GET is intentional: the cross-site provider redirect has no local
+    // form CSRF token. The single-use state binds it to the original cookie.
+    let actor = auth.authenticate_browser_form(headers, method, "").await?;
+    let BrowserActor::Anonymous { session_id } = actor else {
+        return Err(AuthError::InvalidCredentials);
+    };
+    let now = unix_now()?;
+    let idle = auth.config.idle_timeout_secs;
+    let pending =
+        transaction_store::consume(&auth.db, config, session_id, state, now, idle).await?;
+    Ok(ExchangeInput {
+        code: code.to_owned(),
+        pending,
+    })
+}
+
+fn provider_query(
+    config: &ProviderConfig,
+    query: &str,
+) -> Result<std::collections::BTreeMap<String, String>, AuthError> {
+    let pairs = parse_query(query)?;
+    if let Some(issuer) = pairs.get("iss") {
+        if issuer != config.issuer() {
+            return Err(AuthError::InvalidCredentials);
+        }
+    }
+    Ok(pairs)
+}
+
+fn validate_response<'a>(
+    method: &Method,
+    code: Option<&'a str>,
+    state: Option<&'a str>,
+    provider_error: Option<&str>,
+) -> Result<(&'a str, &'a str), AuthError> {
     if method != Method::GET || provider_error.is_some() {
         return Err(AuthError::InvalidCredentials);
     }
@@ -149,18 +202,41 @@ pub(super) async fn prepare(
     {
         return Err(AuthError::InvalidCredentials);
     }
+    Ok((code, state))
+}
 
-    // GET is intentional: the cross-site provider redirect has no local
-    // form CSRF token. The single-use state binds it to the original cookie.
+// The GET provider redirect has no form CSRF token. The live user cookie,
+// exact provider and single-use state must all match the authenticated start.
+#[allow(dead_code)]
+pub(super) async fn prepare_link_query(
+    auth: &AuthService,
+    config: &ProviderConfig,
+    headers: &HeaderMap,
+    method: &Method,
+    query: &str,
+) -> Result<LinkExchangeInput, AuthError> {
+    let pairs = provider_query(config, query)?;
+    let (code, state) = validate_response(
+        method,
+        pairs.get("code").map(String::as_str),
+        pairs.get("state").map(String::as_str),
+        pairs.get("error").map(String::as_str),
+    )?;
     let actor = auth.authenticate_browser_form(headers, method, "").await?;
-    let BrowserActor::Anonymous { session_id } = actor else {
+    let BrowserActor::User(actor) = actor else {
         return Err(AuthError::InvalidCredentials);
     };
     let now = unix_now()?;
-    let idle = auth.config.idle_timeout_secs;
-    let pending =
-        transaction_store::consume(&auth.db, config, session_id, state, now, idle).await?;
-    Ok(ExchangeInput {
+    let pending = linking::consume(
+        &auth.db,
+        config,
+        &actor,
+        state,
+        now,
+        auth.config.idle_timeout_secs,
+    )
+    .await?;
+    Ok(LinkExchangeInput {
         code: code.to_owned(),
         pending,
     })

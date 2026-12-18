@@ -1,6 +1,6 @@
 //! Internal public-client provider composition; no account or session acceptance.
 
-use super::authorization::{self, AuthorizationEndpoint, AuthorizationRedirect};
+use super::authorization::{self, AuthorizationEndpoint, AuthorizationRedirect, LinkCredentials};
 use super::callback;
 use super::claims::ValidatedClaims;
 use super::config::ProviderConfig;
@@ -80,6 +80,36 @@ impl Provider {
             csrf,
         )
         .await
+    }
+
+    pub(super) async fn start_link(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        csrf: &str,
+        credentials: LinkCredentials<'_>,
+    ) -> Result<AuthorizationRedirect, AuthError> {
+        authorization::start_link(
+            auth,
+            &self.config,
+            &self.authorization,
+            headers,
+            method,
+            csrf,
+            credentials,
+        )
+        .await
+    }
+
+    pub(super) async fn prepare_link_callback(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        query: &str,
+    ) -> Result<callback::LinkExchangeInput, AuthError> {
+        callback::prepare_link_query(auth, &self.config, headers, method, query).await
     }
 
     pub(super) async fn callback(
