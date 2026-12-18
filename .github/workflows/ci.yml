@@ -422,6 +422,7 @@ jobs:
           require_passed -p fexu-auth --lib -- --ignored postgres_oidc_transaction_store
           require_passed -p fexu-auth --lib -- --ignored postgres_oidc_link_store
           require_passed -p fexu-auth --lib -- --ignored postgres_oidc_link_transactions
+          require_passed -p fexu-auth --lib -- --ignored postgres_oidc_link_confirmation
           require_passed -p fexu-auth --lib -- --ignored postgres_oidc_authorization_callback
           require_passed -p fexu-auth --lib -- --ignored postgres_account_security_roundtrip
           require_passed -p fexu-auth --lib -- --ignored postgres_persisted_auth_and_session_survive_migrations_and_reconnect
