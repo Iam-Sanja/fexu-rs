@@ -1,4 +1,4 @@
-//! Internal public-client provider composition; no account or session acceptance.
+//! Internal public-client provider composition and explicit link confirmation.
 
 use super::authorization::{self, AuthorizationEndpoint, AuthorizationRedirect, LinkCredentials};
 use super::callback;
@@ -7,6 +7,7 @@ use super::config::ProviderConfig;
 use super::discovery::Discovery;
 use super::id_token::{Algorithm, ParsedJws};
 use super::jwks_cache::JwksCache;
+use super::link_store;
 use super::linking::PendingLink;
 use super::token_request::{TokenEndpoint, TokenRequest};
 use super::token_response::UnverifiedIdToken;
@@ -43,10 +44,35 @@ pub(super) struct CallbackClaims {
 // A verified linking candidate, not consent to write a link or issue a session.
 #[allow(dead_code)]
 pub(super) struct LinkCallbackClaims {
-    pub(super) claims: ValidatedClaims,
-    pub(super) user_id: Uuid,
-    pub(super) session_id: Uuid,
-    pub(super) transaction_expires_at: i64,
+    claims: ValidatedClaims,
+    user_id: Uuid,
+    session_id: Uuid,
+    transaction_expires_at: i64,
+}
+
+// Only the explicit browser confirmation below can construct this write grant.
+#[allow(dead_code)]
+pub(super) struct ConfirmedLink {
+    candidate: LinkCallbackClaims,
+    deadline: i64,
+}
+
+#[allow(dead_code)]
+impl ConfirmedLink {
+    pub(super) fn into_parts(self) -> (ValidatedClaims, Uuid, Uuid, i64) {
+        (
+            self.candidate.claims,
+            self.candidate.user_id,
+            self.candidate.session_id,
+            self.deadline,
+        )
+    }
+}
+
+impl std::fmt::Debug for ConfirmedLink {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ConfirmedLink([redacted])")
+    }
 }
 
 impl std::fmt::Debug for LinkCallbackClaims {
@@ -57,6 +83,44 @@ impl std::fmt::Debug for LinkCallbackClaims {
 
 #[allow(dead_code)]
 impl LinkCallbackClaims {
+    // The candidate is server-owned and consumed by value. A future route
+    // must keep it server-side across the explicit confirmation request.
+    pub(super) async fn confirm(
+        self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        csrf: &str,
+        proof: &str,
+        confirmed: bool,
+    ) -> Result<Uuid, AuthError> {
+        if method != Method::POST || !confirmed {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let actor = auth.authenticate_browser_form(headers, method, csrf).await?;
+        let BrowserActor::User(actor) = actor else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        let deadline = self.transaction_expires_at.min(self.claims.expires_at);
+        if actor.id != self.user_id
+            || actor.session_id != self.session_id
+            || unix_now()? >= deadline
+        {
+            return Err(AuthError::InvalidCredentials);
+        }
+        auth.require_reauth(&actor, proof)?;
+        let proof_expiry = proof
+            .split('.')
+            .nth(1)
+            .and_then(|value| value.parse::<i64>().ok())
+            .ok_or(AuthError::InvalidCredentials)?;
+        let grant = ConfirmedLink {
+            candidate: self,
+            deadline: deadline.min(proof_expiry),
+        };
+        link_store::insert_confirmed(&auth.db, grant, auth.config.idle_timeout_secs).await
+    }
+
     async fn recheck_browser(
         &self,
         auth: &AuthService,
@@ -637,5 +701,203 @@ mod tests {
             )
             .await;
         assert!(result.is_err());
+    }
+
+    fn candidate(actor: &crate::service::AuthUser, subject: &str) -> LinkCallbackClaims {
+        let now = unix_now().unwrap();
+        LinkCallbackClaims {
+            claims: ValidatedClaims {
+                issuer: config("client").issuer().to_owned(),
+                subject: subject.to_owned(),
+                expires_at: now + 300,
+                jwt_id: None,
+            },
+            user_id: actor.id,
+            session_id: actor.session_id,
+            transaction_expires_at: now + 600,
+        }
+    }
+
+    // Test-only constructor isolates the DB write boundary after proof consumption.
+    fn grant(actor: &crate::service::AuthUser, subject: &str) -> ConfirmedLink {
+        ConfirmedLink {
+            candidate: candidate(actor, subject),
+            deadline: unix_now().unwrap() + 300,
+        }
+    }
+
+    async fn confirmation_contract(db: &fexu_db::driver::DatabaseConnection) {
+        crate::apply_migrations(db).await.unwrap();
+        let auth = AuthService::new(db.clone(), crate::AuthConfig::development());
+        let password = Uuid::new_v4().simple().to_string();
+        let first = "confirm-first@example.test";
+        let second = "confirm-second@example.test";
+        auth.create_user(first, &password, false, false)
+            .await
+            .unwrap();
+        auth.create_user(second, &password, true, true)
+            .await
+            .unwrap();
+        let (issued, headers) = link_browser(&auth, first, &password).await;
+        let actor = auth.authenticate_token(&issued.token).await.unwrap();
+        let (other, foreign) = link_browser(&auth, second, &password).await;
+        let other_actor = auth.authenticate_token(&other.token).await.unwrap();
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
+
+        // The provider subject deliberately equals the other local user's email.
+        let identity = candidate(&actor, second).claims;
+        for (request_headers, method, csrf, confirmed) in [
+            (&headers, &Method::GET, issued.csrf_token.as_str(), true),
+            (&headers, &Method::POST, "", true),
+            (&headers, &Method::POST, issued.csrf_token.as_str(), false),
+            (&foreign, &Method::POST, other.csrf_token.as_str(), true),
+        ] {
+            let result = candidate(&actor, second)
+                .confirm(
+                    &auth,
+                    request_headers,
+                    method,
+                    csrf,
+                    &proof.proof,
+                    confirmed,
+                )
+                .await;
+            assert!(result.is_err());
+        }
+        let result = candidate(&actor, second)
+            .confirm(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                "invalid",
+                true,
+            )
+            .await;
+        assert!(result.is_err());
+        assert!(link_store::resolve(db, &identity).await.is_err());
+
+        let id = candidate(&actor, second)
+            .confirm(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                &proof.proof,
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(!id.is_nil());
+        assert_eq!(link_store::resolve(db, &identity).await.unwrap(), actor.id);
+        let result = candidate(&actor, "replay")
+            .confirm(
+                &auth,
+                &headers,
+                &Method::POST,
+                &issued.csrf_token,
+                &proof.proof,
+                true,
+            )
+            .await;
+        assert!(result.is_err());
+        let local = auth.authenticate_token(&issued.token).await.unwrap();
+        assert_eq!(local.email, first);
+        assert!(!local.is_staff);
+        assert!(!local.is_superuser);
+
+        let other_proof = auth
+            .reauthenticate(&other_actor, &password, None)
+            .await
+            .unwrap();
+        let result = candidate(&other_actor, second)
+            .confirm(
+                &auth,
+                &foreign,
+                &Method::POST,
+                &other.csrf_token,
+                &other_proof.proof,
+                true,
+            )
+            .await;
+        assert!(result.is_err());
+        assert_eq!(link_store::resolve(db, &identity).await.unwrap(), actor.id);
+
+        // These grants isolate the atomic write after browser/proof checks.
+        let idle = auth.config.idle_timeout_secs;
+        let (left, right) = tokio::join!(
+            link_store::insert_confirmed(db, grant(&actor, "race"), idle),
+            link_store::insert_confirmed(db, grant(&other_actor, "race"), idle),
+        );
+        assert_ne!(left.is_ok(), right.is_ok());
+        let race = candidate(&actor, "race").claims;
+        let winner = if left.is_ok() {
+            actor.id
+        } else {
+            other_actor.id
+        };
+        assert_eq!(link_store::resolve(db, &race).await.unwrap(), winner);
+
+        let mut another_issuer = grant(&other_actor, second);
+        another_issuer.candidate.claims.issuer = "https://other.example.test".to_owned();
+        let other_identity = ValidatedClaims {
+            issuer: another_issuer.candidate.claims.issuer.clone(),
+            subject: second.to_owned(),
+            expires_at: unix_now().unwrap() + 300,
+            jwt_id: None,
+        };
+        link_store::insert_confirmed(db, another_issuer, idle)
+            .await
+            .unwrap();
+        assert_eq!(
+            link_store::resolve(db, &other_identity).await.unwrap(),
+            other_actor.id
+        );
+
+        let mut expired = grant(&actor, "expired");
+        expired.deadline = unix_now().unwrap();
+        assert!(link_store::insert_confirmed(db, expired, idle).await.is_err());
+        let mut wrong_owner = grant(&actor, "wrong-owner");
+        wrong_owner.candidate.session_id = other_actor.session_id;
+        let denied = link_store::insert_confirmed(db, wrong_owner, idle).await;
+        assert!(denied.is_err());
+
+        let stale = grant(&other_actor, "revoked");
+        auth.logout(Some(&other.token)).await.unwrap();
+        assert!(link_store::insert_confirmed(db, stale, idle).await.is_err());
+
+        let closing = grant(&actor, "closing");
+        let (_written, closed) = tokio::join!(
+            link_store::insert_confirmed(db, closing, idle),
+            auth.close_account(&actor, &password),
+        );
+        closed.unwrap();
+        let after_close = candidate(&actor, "after-close").claims;
+        let denied = link_store::insert_confirmed(db, grant(&actor, "after-close"), idle).await;
+        assert!(denied.is_err());
+        crate::store::set_active(db, actor.id, true, unix_now().unwrap())
+            .await
+            .unwrap();
+        assert!(link_store::resolve(db, &identity).await.is_err());
+        let closed_link = link_store::resolve(db, &candidate(&actor, "closing").claims).await;
+        assert!(closed_link.is_err());
+        assert!(link_store::resolve(db, &after_close).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn sqlite_oidc_link_confirmation() {
+        let db = fexu_db::connect("sqlite::memory:").await.unwrap();
+        confirmation_contract(&db).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable PostgreSQL"]
+    async fn postgres_oidc_link_confirmation() {
+        let url = std::env::var("DATABASE_URL").unwrap();
+        let fixture = fexu_db::DisposablePostgres::create(&url).await.unwrap();
+        let db = fexu_db::connect(fixture.url()).await.unwrap();
+        confirmation_contract(&db).await;
+        db.close().await.unwrap();
+        fixture.drop_database().await.unwrap();
     }
 }
