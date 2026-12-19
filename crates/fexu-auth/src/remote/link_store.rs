@@ -555,9 +555,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(links.len(), 2);
-        assert!(links.iter().any(|link| link.id == first
-            && link.issuer == issuer
-            && link.subject == "remove"));
+        assert!(links
+            .iter()
+            .any(|link| link.id == first && link.issuer == issuer && link.subject == "remove"));
         assert!(links.iter().any(|link| link.id == second));
         assert!(links.iter().all(|link| link.id != foreign_link));
         let next = list_owned(&auth, &headers, &Method::GET, Some(links[0].id))
