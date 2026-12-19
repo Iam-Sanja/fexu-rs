@@ -1294,6 +1294,7 @@ mod tests {
         // Cancel and confirm compete for the same single-use database row.
         let race_identity = candidate(&actor, "cancel-race").claims;
         let race = candidate(&actor, "cancel-race").stage(&auth).await.unwrap();
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         let (cancelled, confirmed) = tokio::join!(
             provider.cancel_staged_link(
                 &auth,
