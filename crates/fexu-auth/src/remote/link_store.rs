@@ -396,6 +396,90 @@ async fn unlink_bound(
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+pub(crate) struct ListQuery {
+    after: Option<Uuid>,
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct UnlinkBody {
+    link_id: Uuid,
+    proof: String,
+    confirmed: bool,
+}
+
+fn private_response(mut response: axum::response::Response) -> axum::response::Response {
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+pub(crate) async fn http_list(
+    axum::extract::State(state): axum::extract::State<crate::routes::AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<ListQuery>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(auth) = state.auth.as_ref() else {
+        return private_response(crate::routes::auth_error(AuthError::Forbidden));
+    };
+    if let Err(error) = auth.presented_origin_allowed(&headers) {
+        return private_response(crate::routes::auth_error(error));
+    }
+    let response = match list_owned(auth, &headers, &Method::GET, query.after).await {
+        Ok(links) => {
+            let next = if links.len() == 100 {
+                links.last().map(|link| link.id)
+            } else {
+                None
+            };
+            let links: Vec<_> = links
+                .into_iter()
+                .map(|link| {
+                    serde_json::json!({
+                        "id": link.id,
+                        "issuer": link.issuer,
+                        "subject": link.subject
+                    })
+                })
+                .collect();
+            axum::Json(serde_json::json!({"links": links, "next": next})).into_response()
+        }
+        Err(error) => crate::routes::auth_error(error),
+    };
+    private_response(response)
+}
+
+pub(crate) async fn http_unlink(
+    axum::extract::State(state): axum::extract::State<crate::routes::AppState>,
+    headers: HeaderMap,
+    axum::Json(body): axum::Json<UnlinkBody>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(auth) = state.auth.as_ref() else {
+        return private_response(crate::routes::auth_error(AuthError::Forbidden));
+    };
+    let response = match unlink(
+        auth,
+        &headers,
+        &Method::POST,
+        UnlinkConfirmation {
+            link_id: body.link_id,
+            csrf: "",
+            proof: &body.proof,
+            confirmed: body.confirmed,
+        },
+    )
+    .await
+    {
+        Ok(()) => axum::http::StatusCode::NO_CONTENT.into_response(),
+        Err(error) => crate::routes::auth_error(error),
+    };
+    private_response(response)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -552,6 +636,49 @@ mod tests {
         let first = seed_id(db, owner.id, issuer, "remove").await.unwrap();
         let second = seed_id(db, owner.id, issuer, "keep").await.unwrap();
         let foreign_link = seed_id(db, foreign.id, issuer, "foreign").await.unwrap();
+        use tower::ServiceExt;
+        let router =
+            crate::routes::mount(axum::Router::new()).with_state(crate::routes::AppState {
+                db: db.clone(),
+                auth: Some(auth.clone()),
+                mail: None,
+            });
+        let response = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/auth/oidc/links")
+                    .header(
+                        axum::http::header::COOKIE,
+                        headers[axum::http::header::COOKIE].clone(),
+                    )
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            response.headers()[axum::http::header::CACHE_CONTROL],
+            "no-store"
+        );
+        let body = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["links"].as_array().unwrap().len(), 2);
+        assert!(!body.to_string().contains(&foreign_link.to_string()));
+        let response = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/auth/oidc/links")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
         let links = list_owned(&auth, &headers, &Method::GET, None)
             .await
             .unwrap();
@@ -623,19 +750,40 @@ mod tests {
             resolve(db, &claims(issuer, "remove")).await.unwrap(),
             owner.id
         );
-        unlink(
-            &auth,
-            &headers,
-            &Method::POST,
-            UnlinkConfirmation {
-                link_id: first,
-                csrf: &issued.csrf_token,
-                proof: &proof.proof,
-                confirmed: true,
-            },
-        )
-        .await
-        .unwrap();
+        for csrf in ["", issued.csrf_token.as_str()] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(Method::POST)
+                        .uri("/auth/oidc/unlink")
+                        .header(
+                            axum::http::header::COOKIE,
+                            headers[axum::http::header::COOKIE].clone(),
+                        )
+                        .header(crate::service::csrf_header_name(), csrf)
+                        .header(axum::http::header::CONTENT_TYPE, "application/json")
+                        .body(axum::body::Body::from(
+                            serde_json::json!({
+                                "link_id": first,
+                                "proof": proof.proof,
+                                "confirmed": true
+                            })
+                            .to_string(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                if csrf.is_empty() {
+                    axum::http::StatusCode::FORBIDDEN
+                } else {
+                    axum::http::StatusCode::NO_CONTENT
+                }
+            );
+        }
         assert!(resolve(db, &claims(issuer, "remove")).await.is_err());
         let replay = unlink(
             &auth,

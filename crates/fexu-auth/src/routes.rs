@@ -36,6 +36,14 @@ pub fn mount(router: Router<AppState>) -> Router<AppState> {
         .route("/auth/login", post(login))
         .route("/auth/logout", post(logout))
         .route("/auth/me", get(me))
+        .route(
+            "/auth/oidc/links",
+            get(crate::remote::link_store::http_list),
+        )
+        .route(
+            "/auth/oidc/unlink",
+            post(crate::remote::link_store::http_unlink),
+        )
         .route("/auth/csrf", get(csrf))
         .route("/auth/anonymous", get(anonymous_session))
         .route("/auth/change-password", post(change_password))
