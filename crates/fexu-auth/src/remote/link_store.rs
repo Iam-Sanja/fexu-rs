@@ -637,13 +637,12 @@ mod tests {
         let second = seed_id(db, owner.id, issuer, "keep").await.unwrap();
         let foreign_link = seed_id(db, foreign.id, issuer, "foreign").await.unwrap();
         use tower::ServiceExt;
-        let router = crate::routes::mount(axum::Router::new()).with_state(
-            crate::routes::AppState {
+        let router =
+            crate::routes::mount(axum::Router::new()).with_state(crate::routes::AppState {
                 db: db.clone(),
                 auth: Some(auth.clone()),
                 mail: None,
-            },
-        );
+            });
         let response = router
             .clone()
             .oneshot(
