@@ -91,11 +91,12 @@ pub(super) async fn list_owned(
         .db
         .query_all(Statement::from_sql_and_values(
             backend,
-            "SELECT CAST(l.id AS TEXT) AS link_id, l.issuer, l.subject \
-             FROM _fexu_sessions s JOIN _fexu_users u ON u.id=s.user_id \
-             LEFT JOIN _fexu_oidc_links l ON l.user_id=u.id AND l.id>$5 \
+            "WITH live_actor AS (SELECT u.id FROM _fexu_sessions s \
+             JOIN _fexu_users u ON u.id=s.user_id \
              WHERE s.id=$1 AND u.id=$2 AND u.is_active=TRUE AND s.revoked_at IS NULL \
-             AND s.created_at<=$3 AND s.expires_at>$3 AND s.last_seen_at >= $4 \
+             AND s.created_at<=$3 AND s.expires_at>$3 AND s.last_seen_at >= $4) \
+             SELECT CAST(l.id AS TEXT) AS link_id, l.issuer, l.subject \
+             FROM live_actor a LEFT JOIN _fexu_oidc_links l ON l.user_id=a.id AND l.id>$5 \
              ORDER BY l.id LIMIT 100",
             [
                 uuid_value(backend, actor.session_id),
