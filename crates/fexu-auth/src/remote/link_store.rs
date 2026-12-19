@@ -679,10 +679,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
-        for (request_headers, expected) in [
-            (&headers, first),
-            (&foreign_headers, foreign_link),
-        ] {
+        for (request_headers, expected) in [(&headers, first), (&foreign_headers, foreign_link)] {
             let response = router
                 .clone()
                 .oneshot(
