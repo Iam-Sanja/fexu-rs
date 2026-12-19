@@ -56,6 +56,81 @@ fn uuid_value(backend: DatabaseBackend, id: Uuid) -> Value {
     }
 }
 
+// A bounded, owner-only projection. No provider tokens or local credentials.
+#[allow(dead_code)]
+pub(super) struct OwnedLink {
+    pub(super) id: Uuid,
+    pub(super) issuer: String,
+    pub(super) subject: String,
+}
+
+// The session predicate and projection share one statement. A LEFT JOIN
+// distinguishes an authenticated empty page from an invalid session.
+#[allow(dead_code)]
+pub(super) async fn list_owned(
+    auth: &AuthService,
+    headers: &HeaderMap,
+    method: &Method,
+    after: Option<Uuid>,
+) -> Result<Vec<OwnedLink>, AuthError> {
+    if method != Method::GET {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let BrowserActor::User(actor) = auth.authenticate_browser_form(headers, method, "").await?
+    else {
+        return Err(AuthError::InvalidCredentials);
+    };
+    let backend = auth.db.get_database_backend();
+    if !matches!(backend, DatabaseBackend::Sqlite | DatabaseBackend::Postgres)
+        || auth.config.idle_timeout_secs < 0
+    {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let now = unix_now()?;
+    let rows = auth
+        .db
+        .query_all(Statement::from_sql_and_values(
+            backend,
+            "WITH live_actor AS (SELECT u.id FROM _fexu_sessions s \
+             JOIN _fexu_users u ON u.id=s.user_id \
+             WHERE s.id=$1 AND u.id=$2 AND u.is_active=TRUE AND s.revoked_at IS NULL \
+             AND s.created_at<=$3 AND s.expires_at>$3 AND s.last_seen_at >= $4) \
+             SELECT CAST(l.id AS TEXT) AS link_id, l.issuer, l.subject \
+             FROM live_actor a LEFT JOIN _fexu_oidc_links l ON l.user_id=a.id AND l.id>$5 \
+             ORDER BY l.id LIMIT 100",
+            [
+                uuid_value(backend, actor.session_id),
+                uuid_value(backend, actor.id),
+                now.into(),
+                now.saturating_sub(auth.config.idle_timeout_secs).into(),
+                uuid_value(backend, after.unwrap_or(Uuid::nil())),
+            ],
+        ))
+        .await
+        .map_err(|_| AuthError::InvalidCredentials)?;
+    if rows.is_empty() {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let mut links = Vec::new();
+    for row in rows {
+        let id: Option<String> = row
+            .try_get("", "link_id")
+            .map_err(|_| AuthError::InvalidCredentials)?;
+        if let Some(id) = id {
+            links.push(OwnedLink {
+                id: Uuid::parse_str(&id).map_err(|_| AuthError::InvalidCredentials)?,
+                issuer: row
+                    .try_get("", "issuer")
+                    .map_err(|_| AuthError::InvalidCredentials)?,
+                subject: row
+                    .try_get("", "subject")
+                    .map_err(|_| AuthError::InvalidCredentials)?,
+            });
+        }
+    }
+    Ok(links)
+}
+
 // Keep insertion, unlink and account close in the same user/session lock order.
 async fn lock_actor(
     transaction: &impl ConnectionTrait,
@@ -477,6 +552,30 @@ mod tests {
         let first = seed_id(db, owner.id, issuer, "remove").await.unwrap();
         let second = seed_id(db, owner.id, issuer, "keep").await.unwrap();
         let foreign_link = seed_id(db, foreign.id, issuer, "foreign").await.unwrap();
+        let links = list_owned(&auth, &headers, &Method::GET, None)
+            .await
+            .unwrap();
+        assert_eq!(links.len(), 2);
+        assert!(links
+            .iter()
+            .any(|link| link.id == first && link.issuer == issuer && link.subject == "remove"));
+        assert!(links.iter().any(|link| link.id == second));
+        assert!(links.iter().all(|link| link.id != foreign_link));
+        let next = list_owned(&auth, &headers, &Method::GET, Some(links[0].id))
+            .await
+            .unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].id, links[1].id);
+        assert!(list_owned(&auth, &headers, &Method::GET, Some(links[1].id))
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(list_owned(&auth, &HeaderMap::new(), &Method::GET, None)
+            .await
+            .is_err());
+        assert!(list_owned(&auth, &headers, &Method::POST, None)
+            .await
+            .is_err());
         let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         for (request_headers, method, csrf, confirmed) in [
             (&headers, &Method::GET, issued.csrf_token.as_str(), true),
@@ -624,6 +723,9 @@ mod tests {
 
         let stale = seed_id(db, owner.id, issuer, "stale").await.unwrap();
         auth.logout(Some(&issued.token)).await.unwrap();
+        assert!(list_owned(&auth, &headers, &Method::GET, None)
+            .await
+            .is_err());
         assert!(unlink_bound(db, &actor, stale, deadline, idle)
             .await
             .is_err());
