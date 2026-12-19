@@ -679,6 +679,53 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
+        for (request_headers, expected) in [
+            (&headers, first),
+            (&foreign_headers, foreign_link),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri("/auth/oidc/links")
+                        .header(
+                            axum::http::header::COOKIE,
+                            request_headers[axum::http::header::COOKIE].clone(),
+                        )
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), 65536)
+                .await
+                .unwrap();
+            let page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(page["links"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|link| link["id"] == expected.to_string()));
+            if expected == foreign_link {
+                assert_eq!(page["links"].as_array().unwrap().len(), 1);
+            }
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/auth/oidc/links?after=invalid")
+                    .header(
+                        axum::http::header::COOKIE,
+                        headers[axum::http::header::COOKIE].clone(),
+                    )
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
         let links = list_owned(&auth, &headers, &Method::GET, None)
             .await
             .unwrap();
