@@ -3,7 +3,8 @@
 ## Unreleased — toward v0.3.0
 
 - Auth/OIDC: add internal, reauthenticated, owner-bound unlink with last-login protection and shared SQLite/PostgreSQL contract tests; no public routes, passwordless accounts or remote sign-in enabled. PR #426 passed CI, security and documentation checks and is merged into main.
-- Auth/OIDC: add internal bounded owner-only identity listing with live-session checks and shared backend contract tests; no public route enabled. CI pending.
+- Auth/OIDC: add internal bounded owner-only identity listing with live-session checks and shared backend contract tests; no public route enabled in that slice. PR #428 merged after CI.
+- OIDC management HTTP slice (unreleased, CI pending): `GET /auth/oidc/links` accepts an optional exclusive UUID `after` cursor and returns JSON `links` (id, issuer, subject) and `next`. `POST /auth/oidc/unlink` accepts JSON `link_id`, `proof`, `confirmed` and the existing CSRF header; success is HTTP 204. Both require a local browser session and return no-store responses from the handlers. Unlink retains single-use reauthentication, ownership and last-login protection. Remote login, HTML rendering and complete mock/browser acceptance remain pending.
 
 - Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. PR #425 passed all 15 jobs.
 

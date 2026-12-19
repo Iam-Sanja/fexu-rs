@@ -14,7 +14,7 @@ mod jwks;
 mod jwks_cache;
 mod jwks_transport;
 mod link_candidate_store;
-mod link_store;
+pub(crate) mod link_store;
 mod linking;
 mod network_policy;
 mod pkce;
