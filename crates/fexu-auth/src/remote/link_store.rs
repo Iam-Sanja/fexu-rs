@@ -782,6 +782,51 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_REQUEST);
+        for (request_headers, expected, excluded) in [
+            (&headers, "remove", "foreign"),
+            (&foreign_headers, "foreign", "remove"),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri("/auth/oidc/identities")
+                        .header(
+                            axum::http::header::COOKIE,
+                            request_headers[axum::http::header::COOKIE].clone(),
+                        )
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), axum::http::StatusCode::OK);
+            assert_eq!(
+                response.headers()[axum::http::header::CACHE_CONTROL],
+                "no-store"
+            );
+            assert_eq!(
+                response.headers()[axum::http::header::CONTENT_SECURITY_POLICY],
+                "default-src 'none'; frame-ancestors 'none'"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 65536)
+                .await
+                .unwrap();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            assert!(html.contains(expected));
+            assert!(!html.contains(excluded));
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/auth/oidc/identities")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
         let links = list_owned(&auth, &headers, &Method::GET, None)
             .await
             .unwrap();
