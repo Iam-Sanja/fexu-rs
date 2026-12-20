@@ -892,6 +892,34 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::UNAUTHORIZED);
+        for (csrf, confirmed) in [("", "yes"), (issued.csrf_token.as_str(), "no")] {
+            let form = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("link_id", &first.to_string())
+                .append_pair("csrf", csrf)
+                .append_pair("password", &password)
+                .append_pair("confirmed", confirmed)
+                .finish();
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(Method::POST)
+                        .uri("/auth/oidc/identities/unlink")
+                        .header(
+                            axum::http::header::COOKIE,
+                            headers[axum::http::header::COOKIE].clone(),
+                        )
+                        .header(
+                            axum::http::header::CONTENT_TYPE,
+                            "application/x-www-form-urlencoded",
+                        )
+                        .body(axum::body::Body::from(form))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert!(response.status().is_client_error());
+        }
         let links = list_owned(&auth, &headers, &Method::GET, None)
             .await
             .unwrap();
