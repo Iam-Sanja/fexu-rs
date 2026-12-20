@@ -41,9 +41,11 @@ HTML HTTP contract tests (PR #437 merged after successful CI): shared SQLite/Pos
 
 HTML unlink forms (unreleased, PR #438 merged after successful CI): the identity page posts to `/auth/oidc/identities/unlink` with session CSRF, password, optional TOTP and explicit confirmation. The handler uses existing reauthentication and owner-bound last-login protection, then redirects to the listing on success. CSP restricts form submission to the same origin. Shared backend tests reject missing CSRF and absent affirmative confirmation; positive browser acceptance and remote login/MFA remain pending.
 
-HTML unlink HTTP acceptance (CI pending): shared SQLite/PostgreSQL tests submit valid password and CSRF form data, reject foreign link removal, verify HTTP 303 redirect and no-store, and confirm persisted removal of only the owned identity. Real browser and remote login/MFA acceptance remain pending.
+HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/PostgreSQL tests submit valid password and CSRF form data, reject foreign link removal, verify HTTP 303 redirect and no-store, and confirm persisted removal of only the owned identity. Real browser and remote login/MFA acceptance remain pending.
 
-Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (CI pending).
+Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
+
+Verified callback identity resolution (CI pending): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
 - [ ] #87/#88: #266 and #267 passed lease-expiry, attempt-budget, Unix SQLite process crash/restart/SIGTERM and PostgreSQL handler overlap acceptance. #268 passed all 13 checks, including Redis shared/outage tests on Rust 1.89 and security/lockfile verification. #269 passed all 13 checks, including connection reuse, same-handle restart, concurrent callers and both TLS trust cases. #88 closed; #87 remains open for remaining acceptance.
 - [ ] #85/#172–174: opt-in OIDC, explicit account linking and mandatory negative/mock/browser tests.
 - [ ] #86/#148: minimum reusable-app and locale contracts with runnable examples.
