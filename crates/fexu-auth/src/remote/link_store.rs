@@ -1039,6 +1039,7 @@ mod tests {
             resolve(db, &claims(issuer, "remove")).await.unwrap(),
             owner.id
         );
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         for csrf in ["", issued.csrf_token.as_str()] {
             let response = router
                 .clone()
