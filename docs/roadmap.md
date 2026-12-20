@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-19. Reviewed baseline: `76ea7e8`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-20. Reviewed baseline: `cacb54d`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -49,7 +49,9 @@ See the [0.3.0 acceptance plan](release-candidate-0.3.md) for release gates.
 
 Read-only OIDC identity HTML page (unreleased, PR #436 merged after successful CI): `GET /auth/oidc/identities` uses the existing owner-bound live-session listing and optional UUID cursor. Issuer and subject are HTML-escaped; successful pages use no-store and a restrictive Content Security Policy. HTML unlink forms, remote login/MFA and complete browser acceptance remain pending.
 
-HTML HTTP contract tests (CI pending): shared SQLite/PostgreSQL tests exercise the mounted identity page, account isolation, unauthenticated rejection, no-store and Content Security Policy headers.
+HTML HTTP contract tests (PR #437 merged after successful CI): shared SQLite/PostgreSQL tests exercise the mounted identity page, account isolation, unauthenticated rejection, no-store and Content Security Policy headers.
+
+HTML unlink forms (unreleased, CI pending): the identity page posts to `/auth/oidc/identities/unlink` with session CSRF, password, optional TOTP and explicit confirmation. The handler uses existing reauthentication and owner-bound last-login protection, then redirects to the listing on success. CSP restricts form submission to the same origin. Shared backend tests reject missing CSRF and absent affirmative confirmation; positive browser acceptance and remote login/MFA remain pending.
 - **Identity [#85](https://github.com/Iam-Sanja/fexu-rs/issues/85), [#172–175](https://github.com/Iam-Sanja/fexu-rs/issues/172):** opt-in OIDC authorization code + PKCE, account linking and replay controls, tested against a local mock provider and existing session/CSRF requirements.
 - **Runtime [#87](https://github.com/Iam-Sanja/fexu-rs/issues/87), [#88](https://github.com/Iam-Sanja/fexu-rs/issues/88):** scoped worker acceptance and shared-cache contracts completed; production gates remain independent.
 - **Reusable apps [#86](https://github.com/Iam-Sanja/fexu-rs/issues/86):** compile-time-compatible versioned app distribution and upgrade lifecycle.
