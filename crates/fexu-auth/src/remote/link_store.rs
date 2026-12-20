@@ -513,7 +513,9 @@ pub(crate) async fn http_page(
     let mut response = axum::response::Html(html).into_response();
     response.headers_mut().insert(
         axum::http::header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"),
+        axum::http::HeaderValue::from_static(
+            "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+        ),
     );
     private_response(response)
 }
