@@ -139,4 +139,6 @@ OIDC management HTTP slice (unreleased, PR #429 merged after successful CI): `GE
 
 HTTP regression coverage (PR #430 merged after successful CI): shared SQLite/PostgreSQL tests check separate owner and foreign-account listing responses and reject malformed UUID pagination cursors with HTTP 400.
 
-Read-only OIDC identity HTML page (unreleased, CI pending): `GET /auth/oidc/identities` uses the existing owner-bound live-session listing and optional UUID cursor. Issuer and subject are HTML-escaped; successful pages use no-store and a restrictive Content Security Policy. HTML unlink forms, remote login/MFA and complete browser acceptance remain pending.
+Read-only OIDC identity HTML page (unreleased, PR #436 merged after successful CI): `GET /auth/oidc/identities` uses the existing owner-bound live-session listing and optional UUID cursor. Issuer and subject are HTML-escaped; successful pages use no-store and a restrictive Content Security Policy. HTML unlink forms, remote login/MFA and complete browser acceptance remain pending.
+
+HTML HTTP contract tests (CI pending): shared SQLite/PostgreSQL tests exercise the mounted identity page, account isolation, unauthenticated rejection, no-store and Content Security Policy headers.
