@@ -44,6 +44,26 @@ pub(super) struct CallbackClaims {
 
 #[allow(dead_code)]
 impl CallbackClaims {
+    // Recheck the live browser before resolving an identity. This is not a session grant.
+    pub(super) async fn resolve_browser_user(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+    ) -> Result<Uuid, AuthError> {
+        if method != Method::GET {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let actor = auth.authenticate_browser_form(headers, method, "").await?;
+        let BrowserActor::Anonymous { session_id } = actor else {
+            return Err(AuthError::InvalidCredentials);
+        };
+        if session_id != self.anonymous_session_id {
+            return Err(AuthError::InvalidCredentials);
+        }
+        self.resolve_local_user(auth).await
+    }
+
     // Resolve only the verified issuer and subject; never provision by email.
     pub(super) async fn resolve_local_user(&self, auth: &AuthService) -> Result<Uuid, AuthError> {
         if self.claims.expires_at <= unix_now()? || self.anonymous_session_id.is_nil() {
@@ -695,8 +715,7 @@ mod tests {
         assert!(provider.validate(result).await.is_err());
     }
 
-    // Reauthentication proofs are single-use and deterministic for a session
-    // and expiry second. Independent flows must have independent sessions.
+    // Independent browser flows use independent sessions.
     async fn link_browser(
         auth: &AuthService,
         email: &str,
