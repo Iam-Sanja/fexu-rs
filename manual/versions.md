@@ -151,4 +151,6 @@ The next private OIDC slice adds a bounded owner-only identity listing for authe
 
 OIDC management HTTP slice (unreleased, PR #429 merged after successful CI): `GET /auth/oidc/links` accepts an optional exclusive UUID `after` cursor and returns JSON `links` (id, issuer, subject) and `next`. `POST /auth/oidc/unlink` accepts JSON `link_id`, `proof`, `confirmed` and the existing CSRF header; success is HTTP 204. Both require a local browser session and return no-store responses from the handlers. Unlink retains single-use reauthentication, ownership and last-login protection. Remote login, HTML rendering and complete mock/browser acceptance remain pending.
 
-HTTP regression coverage (CI pending): shared SQLite/PostgreSQL tests check separate owner and foreign-account listing responses and reject malformed UUID pagination cursors with HTTP 400.
+HTTP regression coverage (PR #430 merged after successful CI): shared SQLite/PostgreSQL tests check separate owner and foreign-account listing responses and reject malformed UUID pagination cursors with HTTP 400.
+
+Read-only OIDC identity HTML page (unreleased, CI pending): `GET /auth/oidc/identities` uses the existing owner-bound live-session listing and optional UUID cursor. Issuer and subject are HTML-escaped; successful pages use no-store and a restrictive Content Security Policy. HTML unlink forms, remote login/MFA and complete browser acceptance remain pending.
