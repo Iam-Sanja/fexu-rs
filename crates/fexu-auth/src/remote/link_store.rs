@@ -671,6 +671,47 @@ mod tests {
         assert!(!seed(db, second.id, issuer, subject).await);
         assert!(seed(db, second.id, other, subject).await);
         assert_eq!(resolve(db, &identity).await.unwrap(), first.id);
+        let anonymous = auth
+            .ensure_anonymous_session(&HeaderMap::new())
+            .await
+            .unwrap();
+        let cookie = anonymous.cookie.unwrap();
+        let mut browser = HeaderMap::new();
+        browser.insert(
+            axum::http::header::COOKIE,
+            cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        let mut callback = super::super::provider::CallbackClaims {
+            claims: claims(issuer, subject),
+            anonymous_session_id: anonymous.session_id,
+        };
+        callback.claims.expires_at = unix_now().unwrap() + 300;
+        assert_eq!(
+            callback
+                .resolve_browser_user(&auth, &browser, &Method::GET)
+                .await
+                .unwrap(),
+            first.id
+        );
+        assert!(callback
+            .resolve_browser_user(&auth, &browser, &Method::POST)
+            .await
+            .is_err());
+        assert!(callback
+            .resolve_browser_user(&auth, &HeaderMap::new(), &Method::GET)
+            .await
+            .is_err());
+        callback.anonymous_session_id = Uuid::new_v4();
+        assert!(callback
+            .resolve_browser_user(&auth, &browser, &Method::GET)
+            .await
+            .is_err());
+        callback.anonymous_session_id = anonymous.session_id;
+        callback.claims.expires_at = unix_now().unwrap();
+        assert!(callback
+            .resolve_browser_user(&auth, &browser, &Method::GET)
+            .await
+            .is_err());
         let foreign = claims(other, subject);
         assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
         for invalid in [
