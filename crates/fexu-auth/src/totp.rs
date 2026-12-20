@@ -624,10 +624,10 @@ mod tests {
         );
         let current = super::reauth_proof(&key, user, session, 1_300);
         let legacy = legacy_reauth_proof(&key, user, session, 1_300);
-        assert_eq!(
-            current,
-            "v2.1300.c396df286ae5b1112b8bae16102e68896228b9b26d440901927f93f9032bf255"
-        );
+        let v2 = "v2.1300.c396df286ae5b1112b8bae16102e68896228b9b26d440901927f93f9032bf255";
+        assert!(super::reauth_valid(&key, &key, user, session, v2, 1_000));
+        assert!(current.starts_with("v3."));
+        assert!(!super::reauth_valid(&key, &key, user, session, v2, 1_300));
         assert_eq!(
             legacy,
             "v1.1300.be59e03b3e3165c9aacf011ea8d6e56753fe4aa99c90b1b038e2cc8451f6139b"
