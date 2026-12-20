@@ -25,6 +25,8 @@ HTML unlink forms (unreleased, PR #438 merged after successful CI): the identity
 
 HTML unlink HTTP acceptance (CI pending): shared SQLite/PostgreSQL tests submit valid password and CSRF form data, reject foreign link removal, verify HTTP 303 redirect and no-store, and confirm persisted removal of only the owned identity. Real browser and remote login/MFA acceptance remain pending.
 
+Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (CI pending).
+
 ## Features
 
 | Area | What Fexu provides |
