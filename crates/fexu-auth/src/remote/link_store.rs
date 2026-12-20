@@ -452,6 +452,63 @@ pub(crate) async fn http_list(
     private_response(response)
 }
 
+fn escape_html(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+pub(crate) async fn http_page(
+    axum::extract::State(state): axum::extract::State<crate::routes::AppState>,
+    headers: HeaderMap,
+    axum::extract::Query(query): axum::extract::Query<ListQuery>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(auth) = state.auth.as_ref() else {
+        return private_response(crate::routes::auth_error(AuthError::Forbidden));
+    };
+    if let Err(error) = auth.presented_origin_allowed(&headers) {
+        return private_response(crate::routes::auth_error(error));
+    }
+    let links = match list_owned(auth, &headers, &Method::GET, query.after).await {
+        Ok(links) => links,
+        Err(error) => return private_response(crate::routes::auth_error(error)),
+    };
+    let mut html = String::from(
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
+         <title>Linked identities</title><h1>Linked identities</h1><ul>",
+    );
+    for link in &links {
+        html.push_str(&format!(
+            "<li>{} — {}</li>",
+            escape_html(&link.issuer),
+            escape_html(&link.subject)
+        ));
+    }
+    html.push_str("</ul>");
+    if links.is_empty() {
+        html.push_str("<p>No identities on this page.</p>");
+    }
+    if links.len() == 100 {
+        if let Some(last) = links.last() {
+            html.push_str(&format!(
+                "<a href=\"?after={}\">Next page</a>",
+                last.id
+            ));
+        }
+    }
+    html.push_str("</html>");
+    let mut response = axum::response::Html(html).into_response();
+    response.headers_mut().insert(
+        axum::http::header::CONTENT_SECURITY_POLICY,
+        axum::http::HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    );
+    private_response(response)
+}
+
 pub(crate) async fn http_unlink(
     axum::extract::State(state): axum::extract::State<crate::routes::AppState>,
     headers: HeaderMap,
@@ -485,6 +542,11 @@ mod tests {
     use super::*;
     use crate::{AuthConfig, AuthService};
     use fexu_db::driver::DatabaseConnection;
+
+    #[test]
+    fn html_identity_values_are_escaped() {
+        assert_eq!(escape_html("<&>\"'"), "&lt;&amp;&gt;&quot;&#39;");
+    }
 
     fn claims(issuer: &str, subject: &str) -> ValidatedClaims {
         ValidatedClaims {
