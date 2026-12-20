@@ -494,10 +494,7 @@ pub(crate) async fn http_page(
     }
     if links.len() == 100 {
         if let Some(last) = links.last() {
-            html.push_str(&format!(
-                "<a href=\"?after={}\">Next page</a>",
-                last.id
-            ));
+            html.push_str(&format!("<a href=\"?after={}\">Next page</a>", last.id));
         }
     }
     html.push_str("</html>");
