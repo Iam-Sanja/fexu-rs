@@ -477,15 +477,27 @@ pub(crate) async fn http_page(
         Ok(links) => links,
         Err(error) => return private_response(crate::routes::auth_error(error)),
     };
+    let csrf = match auth.csrf_from_request(&headers).await {
+        Ok(csrf) => csrf,
+        Err(error) => return private_response(crate::routes::auth_error(error)),
+    };
     let mut html = String::from(
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
          <title>Linked identities</title><h1>Linked identities</h1><ul>",
     );
     for link in &links {
         html.push_str(&format!(
-            "<li>{} — {}</li>",
+            "<li>{} — {}<form method=\"post\" action=\"/auth/oidc/identities/unlink\">\
+             <input type=\"hidden\" name=\"link_id\" value=\"{}\">\
+             <input type=\"hidden\" name=\"csrf\" value=\"{}\">\
+             <label>Password <input type=\"password\" name=\"password\" required></label>\
+             <label>TOTP (if enabled) <input name=\"code\" autocomplete=\"one-time-code\"></label>\
+             <label><input type=\"checkbox\" name=\"confirmed\" value=\"yes\" required> Confirm removal</label>\
+             <button type=\"submit\">Unlink</button></form></li>",
             escape_html(&link.issuer),
-            escape_html(&link.subject)
+            escape_html(&link.subject),
+            link.id,
+            escape_html(&csrf)
         ));
     }
     html.push_str("</ul>");
@@ -501,8 +513,61 @@ pub(crate) async fn http_page(
     let mut response = axum::response::Html(html).into_response();
     response.headers_mut().insert(
         axum::http::header::CONTENT_SECURITY_POLICY,
-        axum::http::HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+        axum::http::HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"),
     );
+    private_response(response)
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct UnlinkForm {
+    link_id: Uuid,
+    csrf: String,
+    password: String,
+    code: Option<String>,
+    confirmed: Option<String>,
+}
+
+pub(crate) async fn http_unlink_form(
+    axum::extract::State(state): axum::extract::State<crate::routes::AppState>,
+    headers: HeaderMap,
+    axum::Form(body): axum::Form<UnlinkForm>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(auth) = state.auth.as_ref() else {
+        return private_response(crate::routes::auth_error(AuthError::Forbidden));
+    };
+    if body.confirmed.as_deref() != Some("yes") || body.link_id.is_nil() {
+        return private_response(crate::routes::auth_error(AuthError::InvalidCredentials));
+    }
+    let actor = match auth
+        .authenticate_browser_form(&headers, &Method::POST, &body.csrf)
+        .await
+    {
+        Ok(BrowserActor::User(actor)) => actor,
+        Ok(_) => return private_response(crate::routes::auth_error(AuthError::InvalidCredentials)),
+        Err(error) => return private_response(crate::routes::auth_error(error)),
+    };
+    let code = body.code.as_deref().filter(|code| !code.is_empty());
+    let proof = match auth.reauthenticate(&actor, &body.password, code).await {
+        Ok(proof) => proof,
+        Err(error) => return private_response(crate::routes::auth_error(error)),
+    };
+    let response = match unlink(
+        auth,
+        &headers,
+        &Method::POST,
+        UnlinkConfirmation {
+            link_id: body.link_id,
+            csrf: &body.csrf,
+            proof: &proof.proof,
+            confirmed: true,
+        },
+    )
+    .await
+    {
+        Ok(()) => axum::response::Redirect::to("/auth/oidc/identities").into_response(),
+        Err(error) => crate::routes::auth_error(error),
+    };
     private_response(response)
 }
 
@@ -807,7 +872,7 @@ mod tests {
             );
             assert_eq!(
                 response.headers()[axum::http::header::CONTENT_SECURITY_POLICY],
-                "default-src 'none'; frame-ancestors 'none'"
+                "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
             );
             let bytes = axum::body::to_bytes(response.into_body(), 65536)
                 .await
