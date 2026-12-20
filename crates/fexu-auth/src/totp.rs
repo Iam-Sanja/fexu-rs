@@ -391,8 +391,9 @@ mod tests {
 
     #[test]
     fn reauth_grants_are_unique_within_the_same_second() {
-        let mut key = [0u8; 32];
-        rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut key);
+        let key: [u8; 32] = std::array::from_fn(|_| {
+            rand_core::RngCore::next_u32(&mut rand_core::OsRng) as u8
+        });
         let user = Uuid::new_v4();
         let session = Uuid::new_v4();
         let first = super::reauth_proof(&key, user, session, 400);
