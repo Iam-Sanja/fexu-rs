@@ -48,6 +48,10 @@ pub fn mount(router: Router<AppState>) -> Router<AppState> {
             "/auth/oidc/identities",
             get(crate::remote::link_store::http_page),
         )
+        .route(
+            "/auth/oidc/identities/unlink",
+            post(crate::remote::link_store::http_unlink_form),
+        )
         .route("/auth/csrf", get(csrf))
         .route("/auth/anonymous", get(anonymous_session))
         .route("/auth/change-password", post(change_password))
