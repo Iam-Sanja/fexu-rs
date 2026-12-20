@@ -149,4 +149,6 @@ HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
-Verified callback identity resolution (CI pending): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+Verified callback identity resolution (PR #440 merged after successful CI): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+
+Live callback browser binding (CI pending): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
