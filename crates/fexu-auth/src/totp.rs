@@ -254,10 +254,10 @@ fn keyed_recovery(key: &[u8; 32], label: &[u8], user_id: Uuid, normalized: &str)
 }
 
 pub fn reauth_proof(key: &[u8; 32], user_id: Uuid, session_id: Uuid, expires_at: i64) -> String {
-    format!(
-        "v2.{expires_at}.{}",
-        reauth_mac(key, b"fexu-reauth-v2", user_id, session_id, expires_at)
-    )
+    let nonce = Uuid::new_v4();
+    let label = format!("fexu-reauth-v3:{nonce}");
+    let mac = reauth_mac(key, label.as_bytes(), user_id, session_id, expires_at);
+    format!("v3.{expires_at}.{nonce}.{mac}")
 }
 
 #[cfg(test)]
@@ -284,16 +284,31 @@ pub fn reauth_valid(
     let mut parts = proof.split('.');
     let version = parts.next().unwrap_or("");
     let expires = parts.next().unwrap_or("");
-    let mac = parts.next().unwrap_or("");
+    let nonce_or_mac = parts.next().unwrap_or("");
+    let (nonce, mac) = if version == "v3" {
+        let Ok(nonce) = Uuid::parse_str(nonce_or_mac) else {
+            return false;
+        };
+        if nonce.to_string() != nonce_or_mac {
+            return false;
+        }
+        (Some(nonce), parts.next().unwrap_or(""))
+    } else {
+        (None, nonce_or_mac)
+    };
     if parts.next().is_some() {
         return false;
     }
     let key = match version {
-        "v2" => mfa_key,
+        "v2" | "v3" => mfa_key,
         "v1" => legacy_key,
         _ => return false,
     };
-    let label: &[u8] = if version == "v2" {
+    let v3_label;
+    let label: &[u8] = if let Some(nonce) = nonce {
+        v3_label = format!("fexu-reauth-v3:{nonce}");
+        v3_label.as_bytes()
+    } else if version == "v2" {
         b"fexu-reauth-v2"
     } else {
         b"fexu-reauth-v1"
@@ -373,6 +388,19 @@ mod tests {
     };
     use hmac::{KeyInit, Mac};
     use uuid::Uuid;
+
+    #[test]
+    fn reauth_grants_are_unique_within_the_same_second() {
+        let key: [u8; 32] =
+            std::array::from_fn(|_| rand_core::RngCore::next_u32(&mut rand_core::OsRng) as u8);
+        let user = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let first = super::reauth_proof(&key, user, session, 400);
+        let second = super::reauth_proof(&key, user, session, 400);
+        assert_ne!(first, second);
+        assert!(super::reauth_valid(&key, &key, user, session, &first, 100));
+        assert!(super::reauth_valid(&key, &key, user, session, &second, 100));
+    }
 
     #[test]
     fn stored_aes256_gcm_fixture_keeps_its_wire_format() {
@@ -597,10 +625,10 @@ mod tests {
         );
         let current = super::reauth_proof(&key, user, session, 1_300);
         let legacy = legacy_reauth_proof(&key, user, session, 1_300);
-        assert_eq!(
-            current,
-            "v2.1300.c396df286ae5b1112b8bae16102e68896228b9b26d440901927f93f9032bf255"
-        );
+        let v2 = "v2.1300.c396df286ae5b1112b8bae16102e68896228b9b26d440901927f93f9032bf255";
+        assert!(super::reauth_valid(&key, &key, user, session, v2, 1_000));
+        assert!(current.starts_with("v3."));
+        assert!(!super::reauth_valid(&key, &key, user, session, v2, 1_300));
         assert_eq!(
             legacy,
             "v1.1300.be59e03b3e3165c9aacf011ea8d6e56753fe4aa99c90b1b038e2cc8451f6139b"

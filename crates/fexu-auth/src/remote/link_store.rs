@@ -946,6 +946,52 @@ mod tests {
         assert!(list_owned(&auth, &headers, &Method::POST, None)
             .await
             .is_err());
+        let html_link = seed_id(db, owner.id, issuer, "html-remove").await.unwrap();
+        for (link_id, expected_success) in [(foreign_link, false), (html_link, true)] {
+            let form = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("link_id", &link_id.to_string())
+                .append_pair("csrf", &issued.csrf_token)
+                .append_pair("password", &password)
+                .append_pair("confirmed", "yes")
+                .finish();
+            let response = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method(Method::POST)
+                        .uri("/auth/oidc/identities/unlink")
+                        .header(
+                            axum::http::header::COOKIE,
+                            headers[axum::http::header::COOKIE].clone(),
+                        )
+                        .header(
+                            axum::http::header::CONTENT_TYPE,
+                            "application/x-www-form-urlencoded",
+                        )
+                        .body(axum::body::Body::from(form))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            if expected_success {
+                assert_eq!(response.status(), axum::http::StatusCode::SEE_OTHER);
+                assert_eq!(
+                    response.headers()[axum::http::header::LOCATION],
+                    "/auth/oidc/identities"
+                );
+            } else {
+                assert!(response.status().is_client_error());
+            }
+            assert_eq!(
+                response.headers()[axum::http::header::CACHE_CONTROL],
+                "no-store"
+            );
+        }
+        assert!(resolve(db, &claims(issuer, "html-remove")).await.is_err());
+        assert_eq!(
+            resolve(db, &claims(issuer, "foreign")).await.unwrap(),
+            foreign.id
+        );
         let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         for (request_headers, method, csrf, confirmed) in [
             (&headers, &Method::GET, issued.csrf_token.as_str(), true),
@@ -993,6 +1039,7 @@ mod tests {
             resolve(db, &claims(issuer, "remove")).await.unwrap(),
             owner.id
         );
+        let proof = auth.reauthenticate(&actor, &password, None).await.unwrap();
         for csrf in ["", issued.csrf_token.as_str()] {
             let response = router
                 .clone()
