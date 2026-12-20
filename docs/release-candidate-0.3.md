@@ -45,7 +45,9 @@ HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
-Verified callback identity resolution (CI pending): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+Verified callback identity resolution (PR #440 merged after successful CI): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+
+Live callback browser binding (CI pending): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
 - [ ] #87/#88: #266 and #267 passed lease-expiry, attempt-budget, Unix SQLite process crash/restart/SIGTERM and PostgreSQL handler overlap acceptance. #268 passed all 13 checks, including Redis shared/outage tests on Rust 1.89 and security/lockfile verification. #269 passed all 13 checks, including connection reuse, same-handle restart, concurrent callers and both TLS trust cases. #88 closed; #87 remains open for remaining acceptance.
 - [ ] #85/#172–174: opt-in OIDC, explicit account linking and mandatory negative/mock/browser tests.
 - [ ] #86/#148: minimum reusable-app and locale contracts with runnable examples.
