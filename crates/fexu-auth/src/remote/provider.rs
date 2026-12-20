@@ -42,6 +42,17 @@ pub(super) struct CallbackClaims {
     pub(super) anonymous_session_id: Uuid,
 }
 
+#[allow(dead_code)]
+impl CallbackClaims {
+    // Resolve only the verified issuer and subject; never provision by email.
+    pub(super) async fn resolve_local_user(&self, auth: &AuthService) -> Result<Uuid, AuthError> {
+        if self.claims.expires_at <= unix_now()? || self.anonymous_session_id.is_nil() {
+            return Err(AuthError::InvalidCredentials);
+        }
+        super::link_store::resolve(&auth.db, &self.claims).await
+    }
+}
+
 // A verified linking candidate, not consent to write a link or issue a session.
 #[allow(dead_code)]
 pub(super) struct LinkCallbackClaims {
