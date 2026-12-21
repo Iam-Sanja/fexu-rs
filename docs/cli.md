@@ -56,7 +56,9 @@ Options: `new project` accepts `--template api|fullstack` (default `fullstack`),
 
 `fexu new help project` displays the project help. `fexu generate app` is a retired command and does not generate files; use `fexu new app`.
 
-`doctor`, `check`, and `dev` do **not** apply migrations. `check --strict` treats warnings as errors; `check --deploy` validates deployment configuration without editing it. `dev` watches relevant source/config/template files and restarts its child process; it is not a production supervisor. `build` compiles a release binary but does not start it.
+Migration application is a separate step. `fexu check` can run the configured schema command and Cargo. In the development CLI, `fexu check --deploy` launches neither. Set `FEXU_SCHEMA_FILE` to a prepared snapshot to include model comparison. When a configured schema command is skipped because the file was omitted, `--strict` returns 2 for the warning. An unreadable or invalid snapshot returns 1.
+
+`dev` watches source, configuration and template files and restarts its child process. `build` compiles a release binary without starting it.
 
 `upgrade` concerns supported legacy **project file layouts**, not a published-Fexu-version-to-new-Fexu-version source or database migration:
 

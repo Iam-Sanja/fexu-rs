@@ -4,11 +4,28 @@ A production deployment needs a release build, a persistent PostgreSQL database,
 
 ## Prepare the application
 
+In the development CLI, separate the build from the deployment check. In a trusted build environment, generate the model snapshot from the same revision as the release binary. A generated project supports these commands.
+
 ```sh
-fexu check --deploy
-fexu migrate plan
 fexu build
+cargo run --quiet -- --print-schema > schema.json
 ```
+
+Package the snapshot with the release. On the deployment host, use the matching CLI in the project directory with its manifest, migration files and database configuration. Run the following check against the existing database after any approved migrations.
+
+```sh
+FEXU_SCHEMA_FILE=./schema.json fexu check --deploy --strict
+```
+
+The check never launches Cargo or the configured schema command. It reads the effective debug setting, including `FEXU_DEBUG=false` when the generated manifest sets debug to true. A successful deployment check says nothing about whether the binary compiles. Verify the build separately.
+
+| Result | Operator action |
+| --- | --- |
+| Exit 0 | Review the output. Without `--strict`, warnings may still be present. |
+| Exit 2 | Strict mode found warnings. If `deploy.schema` reports a skipped comparison, supply the matching snapshot and run the check again. |
+| Exit 1 | Correct the reported error. A missing or invalid file at the supplied path, an inaccessible database or pending required migrations blocks deployment. |
+
+Omitting `FEXU_SCHEMA_FILE` skips the model comparison. This produces a warning if the project declares a schema command and an informational line otherwise. Migration history checks still run.
 
 Review migrations and create a verified, restorable backup before `fexu migrate up` against an existing PostgreSQL database. `fexu build` builds the release executable but does not itself start a web server.
 

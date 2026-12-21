@@ -16,13 +16,14 @@
 ```powershell
 fexu doctor
 fexu check
+fexu check --deploy
 ```
 
-Status lines are `[OK]`, `[WARN]` and `[ERROR]`. An error gives exit code 1. `check --strict` gives exit code 2 if only warnings remain. Without `--strict`, warnings remain with Exitcode 0.
+Status lines are `[INFO]`, `[OK]`, `[WARN]` and `[ERROR]`. An error gives exit code 1. `check --strict` gives exit code 2 if only warnings remain. Without `--strict`, warnings remain with Exitcode 0.
 
 ## Configuration
 
-It reads `fexu.toml`. `DATABASE_URL` may replace the database entry. `check` rejects an empty `DATABASE_URL`. If `FEXU_CSRF_SECRET` is set, it must have 64 hex characters. A missing value is not an error here, because the runtime can generate a development key.
+It reads `fexu.toml`. `DATABASE_URL` may replace the database entry. `check` rejects an empty `DATABASE_URL`. If `FEXU_CSRF_SECRET` is set, it must have 64 hex characters. Development can use a local key. Deployment checks require independent CSRF and MFA keys.
 
 ## Data flow
 
@@ -30,11 +31,22 @@ It reads `fexu.toml`. `DATABASE_URL` may replace the database entry. `check` rej
 
 `check` checks the environment, both migration histories and executes `cargo check`. If the database file is available and `schema_command` is set, it compares the model. `FEXU_CHECK_SKIP_SCHEMA=1` and `FEXU_CHECK_SKIP_CARGO=1` skip these steps in tests. It does not call `migrate up` and does not delete anything.
 
+## Deployment mode
+
+In the development workspace, `fexu check --deploy` inspects existing configuration, files and migration state. It runs neither Cargo nor `schema_command`, so build scripts and the application never run as part of this check. The `deploy.build` line reminds operators to check compilation separately. The effective debug value follows `FEXU_DEBUG` over `server.debug`.
+
+- With `FEXU_SCHEMA_FILE`, the CLI reads the JSON snapshot and supplies it to migration inspection. Invalid or unreadable input returns exit code 1 without printing the path or contents.
+- Without the variable, a configured schema command produces a `deploy.schema` warning. With no configured command, an informational line reports the missing model comparison.
+- A warning alone returns 2 with `--strict` and 0 otherwise. Existing errors such as pending required migrations retain exit code 1.
+- The development test switches `FEXU_CHECK_SKIP_CARGO` and `FEXU_CHECK_SKIP_SCHEMA` do not control deployment mode.
+
+See the [build and deployment procedure](../manual/how-to/deployment.md#prepare-the-application).
+
 ## Error cases
 
 | Case | Status |
 |---|---|
-|`rustc` or `cargo` is missing| Error |
+| `rustc` or `cargo` is missing | Toolchain checks can fail. Deployment mode requires neither tool. |
 |`fexu.toml` or `src/lib.rs` is missing| Error |
 | `server.host` is `0.0.0.0` or `::` without `server.allow_wildcard_bind` | Error |
 |SQLite file is missing| Warning |
@@ -66,4 +78,4 @@ The same call form applies under Linux in the respective shell.
 
 ## Limitations
 
-A missing SQLite file is not created. If it exists, it is read with `mode=ro`. `doctor` does not start `schema_command`. `check` and `migrate status` compare the model if the file exists and a schema can be loaded. The joint report is published in [migration-diagnostics.md](migration-diagnostics.md).
+A missing SQLite file is not created. If it exists, it is read with `mode=ro`. `doctor` and `check --deploy` skip `schema_command`. Plain `check` and `migrate status` compare the model if the file exists and a schema can be loaded. The joint report is published in [migration-diagnostics.md](migration-diagnostics.md).

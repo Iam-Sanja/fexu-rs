@@ -50,7 +50,8 @@ enum Command {
         /// Warnings, pending migrations, and legacy projects result in exit code 2.
         #[arg(long)]
         strict: bool,
-        /// Read-only deployment checks. Does not migrate, write files, or print secret values.
+        /// Inspect deployment settings and migrations without running Cargo or schema_command.
+        /// Set FEXU_SCHEMA_FILE to compare a prebuilt model snapshot.
         #[arg(long)]
         deploy: bool,
     },
