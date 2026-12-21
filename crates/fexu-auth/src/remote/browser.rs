@@ -280,7 +280,11 @@ mod tests {
         settings.same_site = CookieSameSite::Lax;
         settings.allowed_origins.push("https://other.test".into());
         assert!(!valid(&settings));
-        for bad in ["http://app.test", "https://app.test/path", "https://localhost"] {
+        for bad in [
+            "http://app.test",
+            "https://app.test/path",
+            "https://localhost",
+        ] {
             settings.allowed_origins = vec![bad.into()];
             assert!(!valid(&settings));
         }
