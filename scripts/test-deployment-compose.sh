@@ -165,9 +165,11 @@ python3 "$root/scripts/v012_fullstack_upgrade_runner.py" session-check -- "$base
 
 # The worker and diagnostic containers share only the private poll volume and
 # the per-run database. No external SMTP transport or production jobs are used.
-worker_sql() {
+runtime_sql() {
+  local database=$1
+  shift
   "${compose[@]}" exec -T -e PGPASSWORD="$FEXU_APP_PASSWORD" db \
-    psql -X -qAt -h 127.0.0.1 -U fexu_app -d fexu_test_deploy -v ON_ERROR_STOP=1 "$@"
+    psql -X -qAt -h 127.0.0.1 -U fexu_app -d "$database" -v ON_ERROR_STOP=1 "$@"
 }
 check_poll() {
   local expected=$1 result=0
@@ -201,7 +203,7 @@ worker_id="$("${compose[@]}" ps -q worker)"
 test "$(docker wait "$worker_id")" = 137
 # A hard stop leaves a marker. Verify the four-minute window on a real clock.
 check_poll recent
-job_id="$(worker_sql <<'SQL'
+job_id="$(runtime_sql fexu_test_deploy <<'SQL'
 INSERT INTO _fexu_jobs
   (id, handler, payload_version, payload, status, created_at, available_at, attempts, max_attempts)
 VALUES
@@ -213,7 +215,7 @@ SQL
 )"
 [[ "$job_id" =~ ^[0-9a-f-]{36}$ ]]
 job_state() {
-  worker_sql -v probe_id="$job_id" <<'SQL'
+  runtime_sql fexu_test_deploy -v probe_id="$job_id" <<'SQL'
 SELECT status, attempts FROM _fexu_jobs WHERE id = :'probe_id';
 SQL
 }
@@ -244,6 +246,88 @@ check_poll expired
   test "$#" -eq 1 && test -f "$1"
 '
 echo "PASS: replacement worker drained the pending notice in one attempt and cleared its marker on SIGTERM"
+
+# Interrupt the authenticated parent + inline order transaction in this project only.
+order_state() {
+  runtime_sql "$1" <<'SQL'
+SELECT (SELECT count(*) FROM orders),
+       (SELECT count(*) FROM order_lines),
+       count(*) FILTER (WHERE l.product = 'Apple' AND l.quantity = 2 AND l.unit_price = 199),
+       count(*) FILTER (WHERE l.product = 'Pear' AND l.quantity = 1 AND l.unit_price = 249)
+FROM orders o JOIN order_lines l ON o.id = l.order_id
+WHERE o.customer = 'Restart fixture' AND o.status = 'pending';
+SQL
+}
+
+test "$(order_state fexu_test_deploy)" = '0|0|0|0'
+# Bound the hold even if the driver exits. SHARE permits reads and blocks inserts.
+runtime_sql fexu_test_deploy -c "
+  BEGIN;
+  SET LOCAL lock_timeout = '5s';
+  LOCK TABLE order_lines IN SHARE MODE;
+  SELECT pg_sleep(30);
+  ROLLBACK;" >/dev/null &
+holder=$!
+for _ in $(seq 1 15); do
+  blocker="$(runtime_sql fexu_test_deploy -c "
+    SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+      AND relation = 'order_lines'::regclass AND mode = 'ShareLock' AND granted;")"
+  [[ -n "$blocker" ]] && break
+  sleep 0.2
+done
+[[ "$blocker" =~ ^[0-9]+$ ]]
+
+app_id="$("${compose[@]}" ps -q app)"
+python3 "$root/scripts/deployment_order_probe.py" "$work/session" interrupt &
+request=$!
+# Require the SAME backend to hold the parent write lock and wait for our
+# line lock. Never treat a slow client or a validation error as a crash test.
+for _ in $(seq 1 30); do
+  writer="$(runtime_sql fexu_test_deploy -v blocker="$blocker" <<'SQL'
+SELECT parent.pid
+FROM pg_locks parent JOIN pg_locks child USING (pid, database)
+WHERE parent.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+  AND parent.relation = 'orders'::regclass AND parent.granted
+  AND parent.mode = 'RowExclusiveLock'
+  AND child.relation = 'order_lines'::regclass AND NOT child.granted
+  AND child.mode = 'RowExclusiveLock'
+  AND :'blocker'::int = ANY(pg_blocking_pids(parent.pid));
+SQL
+)"
+  [[ -n "$writer" ]] && break
+  sleep 0.2
+done
+if [[ ! "$writer" =~ ^[0-9]+$ ]]; then
+  echo "order write never reached the expected transaction boundary" >&2
+  exit 1
+fi
+echo "PASS: order transaction holds the parent write lock and waits on order_lines"
+"${compose[@]}" kill -s SIGKILL app
+test "$(docker wait "$app_id")" = 137
+wait "$request"
+wait "$holder"
+# Wait for PostgreSQL to observe the disconnect before inspecting committed rows.
+for _ in $(seq 1 20); do
+  remaining="$(runtime_sql fexu_test_deploy -v writer="$writer" <<'SQL'
+SELECT count(*) FROM pg_stat_activity WHERE pid = :'writer'::int;
+SQL
+)"
+  [[ "$remaining" == 0 ]] && break
+  sleep 0.2
+done
+test "$remaining" = 0
+test "$(order_state fexu_test_deploy)" = '0|0|0|0'
+echo "PASS: interrupted transaction left no order or lines"
+
+"${compose[@]}" up -d --no-deps --force-recreate --wait app
+test "$("${compose[@]}" ps -q app)" != "$app_id"
+"${compose[@]}" up -d --no-deps --force-recreate --wait proxy
+curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 \
+  --retry 10 --retry-delay 1 --retry-connrefused "$base/readyz"
+test "$(order_state fexu_test_deploy)" = '0|0|0|0'
+python3 "$root/scripts/deployment_order_probe.py" "$work/session" retry
+test "$(order_state fexu_test_deploy)" = '1|2|1|1'
+echo "PASS: one deliberate resubmission after rollback saved one order and both expected lines"
 
 # Exercise the real upload route and keep credentials in the private work directory.
 media_probe() {
@@ -341,5 +425,7 @@ test "$mount" = "${project}_recovered_media"
 curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 \
   --retry 10 --retry-delay 1 --retry-connrefused "$base/readyz"
 media_probe after
+test "$(order_state fexu_test_recovered)" = '1|2|1|1'
+echo "PASS: restored database retained one order and both expected lines"
 
 echo "PASS: disposable Compose TLS, runtime role, database outage, graceful exit and volume/session persistence"

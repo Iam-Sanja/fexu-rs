@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise an interrupted Myshop admin order in disposable Docker CI. Wait for a blocked line insert, kill the app, verify rollback and confirm a single resubmission survives database recovery with both line items.
 - Rehearse a paired PostgreSQL and local media restore in disposable Compose CI. Verify a damaged archive is rejected, source and destination file hashes match and the restored app enforces private downloads over HTTPS.
 - Exercise a real worker outage in disposable Compose CI. Check the four-minute heartbeat expiry, independent web readiness, processing of a waiting job after restart and cleanup on SIGTERM.
 - Add optional worker polling evidence to `fexu check --deploy`. Set `FEXU_WORKER_HEARTBEAT_DIR` on both processes to require a recent completed poll from the selected pool.
