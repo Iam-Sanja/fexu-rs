@@ -6,6 +6,8 @@
 | **0.1.2** | Previous published release | [Upgrade to 0.2.0](how-to/upgrade-0.1.2-to-0.2.md) |
 | **0.3.0** | **In development** (`0.3.0-dev.1` source only), not released | [Development roadmap](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/roadmap.md); [upgrade rehearsal](how-to/upgrade-0.2-to-0.3.md), no registry installation yet |
 
+The development CLI separates [deployment diagnostics](how-to/deployment.md#prepare-the-application) from compilation and model export. When upgrading CI, keep the build step and pass a prebuilt snapshot to `fexu check --deploy` for model comparison.
+
 ## Install the latest published release
 
 ```sh

@@ -2,6 +2,9 @@
 
 ## Unreleased — toward v0.3.0
 
+- Keep `fexu check --deploy` read-only by omitting Cargo and `schema_command`. Read a prepared snapshot from `FEXU_SCHEMA_FILE`. Warn when a configured model comparison is skipped. Use the same debug override as the application. Plain `fexu check` retains compilation and schema discovery.
+- [#448](https://github.com/Iam-Sanja/fexu-rs/pull/448) closed #85 after the HTTP session tests passed on SQLite and PostgreSQL. Real-provider staging remains under #94.
+
 - Auth/OIDC: add internal, reauthenticated, owner-bound unlink with last-login protection and shared SQLite/PostgreSQL contract tests; no public routes, passwordless accounts or remote sign-in enabled. PR #426 passed CI, security and documentation checks and is merged into main.
 - Auth/OIDC: add internal bounded owner-only identity listing with live-session checks and shared backend contract tests; no public route enabled in that slice. PR #428 merged after CI.
 - OIDC management HTTP slice (unreleased, PR #429 merged after successful CI): `GET /auth/oidc/links` accepts an optional exclusive UUID `after` cursor and returns JSON `links` (id, issuer, subject) and `next`. `POST /auth/oidc/unlink` accepts JSON `link_id`, `proof`, `confirmed` and the existing CSRF header; success is HTTP 204. Both require a local browser session and return no-store responses from the handlers. Unlink retains single-use reauthentication, ownership and last-login protection. Remote login, HTML rendering and complete mock/browser acceptance remain pending.

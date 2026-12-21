@@ -104,13 +104,15 @@ Supported migration contract and documented limits (issue #83 completed):
 
 ## Schema
 
-`fexu migrate status` loads the model via `--schema-file` or `schema_command`. `fexu check` does the same after the database file is present. `FEXU_SCHEMA_FILE` replaces the command. `FEXU_CHECK_SKIP_SCHEMA=1` skips it in `check`. `doctor`, `dev` and `upgrade` do not start `schema_command`. Without a loaded schema, the diagnosis explicitly reports this and claims no match.
+`fexu migrate status` loads the model via `--schema-file` or `schema_command`. Plain `fexu check` does the same after the database file is present. `FEXU_SCHEMA_FILE` replaces the command. `FEXU_CHECK_SKIP_SCHEMA=1` skips it in `check`. `doctor`, `dev` and `upgrade` do not start `schema_command`. Without a loaded schema, the diagnosis explicitly reports this and claims no match.
+
+In [deployment mode](cli-doctor.md#deployment-mode), only an explicit `FEXU_SCHEMA_FILE` can supply the model. The CLI never runs a schema command and ignores the development skip switches. Without a snapshot it still inspects migration histories. A configured but unused schema command triggers a warning.
 
 ## Commands
 
 `migrate status` remains successful for pending migrations and names `fexu migrate up`. Conflicts, a missing file and an unreadable database terminate it with Exitcode 1.
 
-`check` terminates warnings only with `--strict` and exit code 2. Without `--strict`, the exit code remains 0 as long as there is no error. `cargo check` then runs. `FEXU_CHECK_SKIP_CARGO=1` omits this step and is intended for testing.
+`check` terminates warnings only with `--strict` and exit code 2. Without `--strict`, the exit code remains 0 as long as there is no error. Only the ordinary check runs `cargo check`. `FEXU_CHECK_SKIP_CARGO=1` omits this step and is intended for testing.
 
 `doctor` explains the same situation and proposes `fexu migrate up`. Warnings do not change its exit code. An unreadable database is an error. An uncreated SQLite file is a warning. Storage routes are not guessed from the source code. A missing storage directory is only a warning if the directory itself is missing.
 
