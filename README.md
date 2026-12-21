@@ -31,7 +31,9 @@ Verified callback identity resolution (PR #440 merged after successful CI): inte
 
 Live callback browser binding (PR #441 merged after successful CI): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
 
-Private callback session transaction (CI pending): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
+Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
+
+Private OIDC MFA challenge (CI pending): confirmed TOTP accounts now receive a hashed, expiring login challenge instead of a session, in the same transaction that consumes the anonymous browser. Shared database tests cover challenge persistence and rejection as a session token. Remote-specific MFA completion, link recheck and public routes remain pending.
 
 ## Features
 
