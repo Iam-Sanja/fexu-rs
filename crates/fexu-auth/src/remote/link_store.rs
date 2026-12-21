@@ -50,7 +50,7 @@ pub(super) async fn resolve(
 }
 
 // Consume the anonymous session and issue a fresh local session atomically.
-// MFA accounts remain fail-closed until the challenge path is integrated.
+// Confirmed MFA accounts receive a challenge instead of a session.
 #[allow(dead_code)]
 pub(super) async fn issue_callback_session(
     auth: &AuthService,
@@ -79,12 +79,9 @@ pub(super) async fn issue_callback_session(
     if locked.rows_affected() != 1 || resolve(&tx, claims).await? != user_id {
         return Err(AuthError::InvalidCredentials);
     }
-    if crate::account_store::find_totp(&tx, user_id)
+    let requires_mfa = crate::account_store::find_totp(&tx, user_id)
         .await?
-        .is_some_and(|row| row.confirmed_at.is_some())
-    {
-        return Err(AuthError::InvalidCredentials);
-    }
+        .is_some_and(|row| row.confirmed_at.is_some());
     let now = unix_now()?;
     if claims.expires_at <= now {
         return Err(AuthError::InvalidCredentials);
@@ -106,6 +103,24 @@ pub(super) async fn issue_callback_session(
         .map_err(AuthError::database)?;
     if consumed.rows_affected() != 1 || claims.expires_at <= unix_now()? {
         return Err(AuthError::InvalidCredentials);
+    }
+    if requires_mfa {
+        let challenge = crate::service::random_token();
+        let expires_at = claims.expires_at.min(now.saturating_add(300));
+        crate::account_store::insert_challenge(
+            &tx,
+            Uuid::new_v4(),
+            user_id,
+            &crate::service::digest(&challenge),
+            now,
+            expires_at,
+        )
+        .await?;
+        tx.commit().await.map_err(AuthError::database)?;
+        return Err(AuthError::MfaPending(crate::error::PendingLogin {
+            challenge,
+            expires_at,
+        }));
     }
     let account = crate::store::find_user_by_id(&tx, user_id)
         .await?
