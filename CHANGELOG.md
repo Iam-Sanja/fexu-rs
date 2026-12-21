@@ -14,7 +14,8 @@
 
 - The private OIDC callback resolves an active user by issuer and subject and checks the live anonymous browser (#440–442). Confirmed TOTP accounts receive a browser-bound, expiring challenge without a user session [in #443](https://github.com/Iam-Sanja/fexu-rs/pull/443).
 - [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) completed private OIDC MFA with TOTP or a single-use recovery code. A successful transaction verifies the original browser and identity link before rotating the session.
-- Exercise discovery, authorization-code exchange, key rotation, local linking, session issuance and MFA against a task-local HTTP issuer. The SQLite and disposable PostgreSQL tests require no external credentials. Public OIDC sign-in remains disabled.
+- Exercise discovery, authorization-code exchange, key rotation, local linking, session issuance and MFA against a task-local HTTP issuer on SQLite and PostgreSQL ([#445](https://github.com/Iam-Sanja/fexu-rs/pull/445)).
+- Run the private OIDC flow in Chromium across separate HTTPS sites. Check missing and invalid CSRF, a fixed callback URI, anonymous cookies during MFA and session replacement after successful verification. The fixture exists only in test builds.
 
 - Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. PR #425 passed all 15 jobs.
 

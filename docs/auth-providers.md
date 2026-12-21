@@ -150,4 +150,4 @@ Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second c
 
 The internal login callback exchanges the one-time authorization code, validates the signature and claims, then issues a session only for a linked, active account. [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) added completion of the local second factor. A verified email or role claim cannot create a link or grant local privileges.
 
-The [signed provider tests](auth-oidc-contract.md#signed-provider-tests) use in-memory HTTP with ephemeral keys. Public remote sign-in remains disabled. `RemoteProtocol::is_implemented()` continues to return `false`.
+The [signed provider tests](auth-oidc-contract.md#signed-provider-tests) use in-memory HTTP with ephemeral keys. The [Chromium test](auth-oidc-contract.md#browser-acceptance) checks the fixed return URL and browser cookie transition on separate HTTPS sites. Both use the same private provider and MFA services. Public remote sign-in remains disabled and `RemoteProtocol::is_implemented()` continues to return `false`.
