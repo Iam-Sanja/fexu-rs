@@ -792,6 +792,25 @@ mod tests {
             .resolve_browser_user(&auth, &browser, &Method::GET)
             .await
             .is_err());
+        callback.claims.expires_at = unix_now().unwrap() + 300;
+        let replay = super::super::provider::CallbackClaims {
+            claims: claims(issuer, subject),
+            anonymous_session_id: anonymous.session_id,
+        };
+        let mut replay = replay;
+        replay.claims.expires_at = callback.claims.expires_at;
+        let issued = callback
+            .issue_session(&auth, &browser, &Method::GET)
+            .await
+            .unwrap();
+        assert_eq!(
+            auth.authenticate_token(&issued.token).await.unwrap().id,
+            first.id
+        );
+        assert!(replay
+            .issue_session(&auth, &browser, &Method::GET)
+            .await
+            .is_err());
         let foreign = claims(other, subject);
         assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
         for invalid in [
