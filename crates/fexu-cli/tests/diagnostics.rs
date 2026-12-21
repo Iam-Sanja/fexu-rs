@@ -354,11 +354,19 @@ fn deploy_worker_heartbeat_is_optional_read_only_and_redacted() {
     assert!(!text(&ok).contains("private-worker-path"));
     assert_eq!(before, marker.metadata().unwrap().modified().unwrap());
     reject(check(Path::new("private-worker-path")));
+    let manifest = directory.join("fexu.toml");
+    let original = std::fs::read_to_string(&manifest).unwrap();
+    let disabled = format!("{original}\n[jobs]\nenabled = false\n");
+    std::fs::write(&manifest, disabled).unwrap();
+    reject(check(&pool));
+    std::fs::write(&manifest, original).unwrap();
     #[cfg(unix)]
     {
         let link = directory.join("link");
         std::os::unix::fs::symlink(&pool, &link).unwrap();
         reject(check(&link));
+        reject(check(&link.join("")));
+        reject(check(&link.join(".")));
         let target = directory.join("target-file");
         std::fs::rename(&marker, &target).unwrap();
         std::os::unix::fs::symlink(&target, &marker).unwrap();

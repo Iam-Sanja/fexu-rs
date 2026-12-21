@@ -23,7 +23,8 @@ fn directory() -> Result<Option<PathBuf>, JobError> {
     let Some(value) = std::env::var_os(DIRECTORY) else {
         return Ok(None);
     };
-    let path = PathBuf::from(value);
+    // A trailing separator or "/." can make lstat follow the final symlink.
+    let path: PathBuf = Path::new(&value).components().collect();
     if !path.is_absolute() || !fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_dir()) {
         return Err(unavailable());
     }
