@@ -159,4 +159,4 @@ The password login form cannot complete an OIDC challenge. Public OIDC sign-in r
 
 From the repository root, run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login`. The test creates a temporary database and signing keys, verifies the callback and completes local MFA. It needs no provider account, client secret, external network connection or application configuration. The simulated timeout takes about ten seconds.
 
-This test runs the protocol inside the test process. Browser navigation and cookie handling across sites still need separate testing. See the [test contract](../../docs/auth-oidc-contract.md#signed-provider-tests).
+This test runs the protocol inside the test process. Browser navigation and cookie handling across sites still need separate testing. See the [test contract](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/auth-oidc-contract.md#signed-provider-tests).
