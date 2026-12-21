@@ -231,10 +231,16 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 test "$(job_state)" = 'succeeded|1'
-worker_id="$("${compose[@]}" ps -q worker)"
+replacement_id="$("${compose[@]}" ps -q worker)"
+test "$replacement_id" != "$worker_id"
 "${compose[@]}" stop -t 30 worker
-test "$(docker inspect "$worker_id" --format '{{.State.ExitCode}}')" = 0
+test "$(docker inspect "$replacement_id" --format '{{.State.ExitCode}}')" = 0
 check_poll expired
+# Only the first worker's stale marker should remain.
+"${compose[@]}" run --rm --no-deps -T worker-check sh -ec '
+  set -- "$FEXU_WORKER_HEARTBEAT_DIR"/fexu-worker-*.live
+  test "$#" -eq 1 && test -f "$1"
+'
 echo "PASS: replacement worker drained the pending notice in one attempt and cleared its marker on SIGTERM"
 
 echo "PASS: disposable Compose TLS, runtime role, database outage, graceful exit and volume/session persistence"
