@@ -7,6 +7,7 @@
 
 mod clock;
 mod error;
+mod heartbeat;
 mod host;
 mod inspect;
 mod mail;
@@ -19,6 +20,7 @@ mod worker;
 
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use error::{payload_line, FailureKind, JobError};
+pub use heartbeat::worker_heartbeat_recent;
 pub use host::{WorkerConfig, WorkerHost};
 pub use inspect::describe_job;
 pub use mail::{enqueue_notice, MailNotice, MailNoticeHandler, MAIL_HANDLER};

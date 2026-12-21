@@ -214,6 +214,7 @@ fn deploy_check(directory: &Path) -> Command {
         .env_remove("FEXU_CHECK_SKIP_CARGO")
         .env_remove("FEXU_CHECK_SKIP_SCHEMA")
         .env_remove("FEXU_SCHEMA_FILE")
+        .env_remove("FEXU_WORKER_HEARTBEAT_DIR")
         .env("FEXU_ENV", "production")
         .env("FEXU_DEBUG", "false")
         .env("FEXU_ALLOWED_ORIGINS", "https://app.example.test")
@@ -310,6 +311,68 @@ fn deploy_checks_a_generated_project_without_cargo_or_writes() {
     assert!(!project.join("Cargo.lock").exists());
     assert!(!project.join("target").exists());
     std::fs::remove_dir_all(parent).unwrap();
+}
+
+#[test]
+fn deploy_worker_heartbeat_is_optional_read_only_and_redacted() {
+    let directory = root();
+    write_project(&directory);
+    let up = output(fexu(&directory).args(["migrate", "up"]));
+    assert!(up.status.success(), "{}", text(&up));
+    let absent = output(&mut deploy_check(&directory));
+    assert!(text(&absent).contains("[INFO] deploy.worker"));
+
+    let pool = directory.join("private-worker-path");
+    let check =
+        |path: &Path| output(deploy_check(&directory).env("FEXU_WORKER_HEARTBEAT_DIR", path));
+    let reject = |result: std::process::Output| {
+        let body = text(&result);
+        assert_eq!(result.status.code(), Some(1), "{body}");
+        assert!(body.contains("[ERROR] deploy.worker"), "{body}");
+        assert!(!body.contains("private-worker-path"));
+    };
+    reject(check(&pool));
+    assert!(!pool.exists());
+    std::fs::create_dir(&pool).unwrap();
+    reject(check(&pool));
+    std::fs::File::create(pool.join("fexu-worker-invalid.live")).unwrap();
+    let marker = pool.join(format!("fexu-worker-{}.live", uuid::Uuid::new_v4()));
+    std::fs::write(&marker, b"private-worker-path").unwrap();
+    reject(check(&pool));
+    let file = std::fs::File::create(&marker).unwrap();
+    file.set_modified(UNIX_EPOCH).unwrap();
+    reject(check(&pool));
+    let future = SystemTime::now() + std::time::Duration::from_secs(300);
+    file.set_modified(future).unwrap();
+    reject(check(&pool));
+    file.set_modified(SystemTime::now()).unwrap();
+    drop(file);
+    let before = marker.metadata().unwrap().modified().unwrap();
+    let ok = check(&pool);
+    assert!(ok.status.success(), "{}", text(&ok));
+    assert!(text(&ok).contains("[OK] deploy.worker"));
+    assert!(!text(&ok).contains("private-worker-path"));
+    assert_eq!(before, marker.metadata().unwrap().modified().unwrap());
+    reject(check(Path::new("private-worker-path")));
+    let manifest = directory.join("fexu.toml");
+    let original = std::fs::read_to_string(&manifest).unwrap();
+    let disabled = format!("{original}\n[jobs]\nenabled = false\n");
+    std::fs::write(&manifest, disabled).unwrap();
+    reject(check(&pool));
+    std::fs::write(&manifest, original).unwrap();
+    #[cfg(unix)]
+    {
+        let link = directory.join("link");
+        std::os::unix::fs::symlink(&pool, &link).unwrap();
+        reject(check(&link));
+        reject(check(&link.join("")));
+        reject(check(&link.join(".")));
+        let target = directory.join("target-file");
+        std::fs::rename(&marker, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &marker).unwrap();
+        reject(check(&pool));
+    }
+    std::fs::remove_dir_all(directory).unwrap();
 }
 
 #[test]

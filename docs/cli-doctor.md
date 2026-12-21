@@ -35,6 +35,7 @@ It reads `fexu.toml`. `DATABASE_URL` may replace the database entry. `check` rej
 
 In the development workspace, `fexu check --deploy` inspects existing configuration, files and migration state. It runs neither Cargo nor `schema_command`, so build scripts and the application never run as part of this check. The `deploy.build` line reminds operators to check compilation separately. The effective debug value follows `FEXU_DEBUG` over `server.debug`.
 
+- With [worker polling checks](../manual/how-to/deployment.md#check-worker-polling) enabled, `deploy.worker` returns an error if jobs are disabled, the directory is invalid or no marker is recent. Without `FEXU_WORKER_HEARTBEAT_DIR`, it reports an informational message even in strict mode.
 - With `FEXU_SCHEMA_FILE`, the CLI reads the JSON snapshot and supplies it to migration inspection. Invalid or unreadable input returns exit code 1 without printing the path or contents.
 - Without the variable, a configured schema command produces a `deploy.schema` warning. With no configured command, an informational line reports the missing model comparison.
 - A warning alone returns 2 with `--strict` and 0 otherwise. Existing errors such as pending required migrations retain exit code 1.

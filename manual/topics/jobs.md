@@ -8,6 +8,8 @@ Generate a worker:
 fexu generate worker
 ```
 
+For the development version, you can [check recent polling](../how-to/deployment.md#check-worker-polling) for each worker pool with `fexu check --deploy`. Keep the heartbeat directory separate from uploads and static files.
+
 Run the worker process separately from the web server:
 
 ```sh

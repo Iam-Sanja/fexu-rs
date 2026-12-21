@@ -58,6 +58,8 @@ Options: `new project` accepts `--template api|fullstack` (default `fullstack`),
 
 Migration application is a separate step. `fexu check` can run the configured schema command and Cargo. In the development CLI, `fexu check --deploy` launches neither. Set `FEXU_SCHEMA_FILE` to a prepared snapshot to include model comparison. When a configured schema command is skipped because the file was omitted, `--strict` returns 2 for the warning. An unreadable or invalid snapshot returns 1.
 
+Set `FEXU_WORKER_HEARTBEAT_DIR` on the worker and the deployment check to require a completed queue poll in the last 240 seconds. The check reads directory metadata only. Missing evidence returns 1 even without `--strict`. When unset, `deploy.worker` is informational.
+
 `dev` watches source, configuration and template files and restarts its child process. `build` compiles a release binary without starting it.
 
 `upgrade` concerns supported legacy **project file layouts**, not a published-Fexu-version-to-new-Fexu-version source or database migration:

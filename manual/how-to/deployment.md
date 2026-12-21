@@ -29,7 +29,23 @@ Omitting `FEXU_SCHEMA_FILE` skips the model comparison. This produces a warning 
 
 Review migrations and create a verified, restorable backup before `fexu migrate up` against an existing PostgreSQL database. `fexu build` builds the release executable but does not itself start a web server.
 
-`fexu check --deploy` checks exact HTTPS origin syntax (no path, credentials, query or fragment), separate CSRF/MFA keys, explicit IP peers for trusted proxies, and database/migration readiness without applying migrations. It does not verify that a worker is running. Standard access logs use route templates, not dynamic path values or query strings; application logs and caller-supplied request IDs must not contain secrets.
+`fexu check --deploy` checks exact HTTPS origin syntax (no path, credentials, query or fragment), separate CSRF/MFA keys, explicit IP peers for trusted proxies, and database/migration readiness without applying migrations. Standard access logs use route templates, not dynamic path values or query strings; application logs and caller-supplied request IDs must not contain secrets.
+
+## Check worker polling
+
+This optional check requires the development worker and CLI. Leave `FEXU_WORKER_HEARTBEAT_DIR` unset for a pre-start check. The CLI then reports worker status as information only.
+
+1. Provision an existing private directory on a local runtime filesystem. Use a separate directory for each deployment, database and handler pool. Only trusted workers should have write access. Anyone who can create files there can imitate a worker.
+2. Set `FEXU_WORKER_HEARTBEAT_DIR` to its absolute path for the supervised worker. In containers, share a volume with the check process and mount it read-only there. Use the absolute mount path in each container.
+3. Start the worker after migrations. Wait for the first completed poll, then run the check with the same directory and the other deployment settings.
+
+```sh
+FEXU_WORKER_HEARTBEAT_DIR=/run/fexu/mail fexu check --deploy
+```
+
+Look for `[OK] deploy.worker`. This means at least one worker in that pool completed a queue poll within 240 seconds. Missing or stale evidence, disabled jobs with a configured check, or an invalid directory returns exit code 1. Check the supervisor, permissions, volume mapping and clock before restarting a worker. The check never creates or deletes markers.
+
+A graceful stop normally removes the worker's marker. After a crash the last poll can still count for four minutes. Clean up abandoned markers with the pool stopped. Keep monitoring queue age, failed jobs and individual processes. One recent poll cannot establish delivery or coverage of every handler.
 
 ## Deployment checklist
 
