@@ -830,6 +830,53 @@ mod tests {
             .issue_session(&auth, &browser, &Method::GET)
             .await
             .is_err());
+        let now = unix_now().unwrap();
+        crate::account_store::replace_totp(db, first.id, "fixture", "fixture", now)
+            .await
+            .unwrap();
+        crate::account_store::confirm_totp(db, first.id, now, now / 30)
+            .await
+            .unwrap();
+        let anonymous = auth
+            .ensure_anonymous_session(&HeaderMap::new())
+            .await
+            .unwrap();
+        let cookie = anonymous.cookie.unwrap();
+        browser.insert(
+            axum::http::header::COOKIE,
+            cookie.split(';').next().unwrap().parse().unwrap(),
+        );
+        let mut callback = super::super::provider::CallbackClaims {
+            claims: claims(issuer, subject),
+            anonymous_session_id: anonymous.session_id,
+        };
+        callback.claims.expires_at = now + 120;
+        let Err(AuthError::MfaPending(pending)) =
+            callback.issue_session(&auth, &browser, &Method::GET).await
+        else {
+            panic!("confirmed TOTP must require a challenge");
+        };
+        let challenge = crate::account_store::find_challenge(
+            db,
+            &crate::service::digest(&pending.challenge),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(challenge.user_id, first.id);
+        assert_eq!(challenge.expires_at, now + 120);
+        assert!(challenge.consumed_at.is_none());
+        assert!(auth
+            .authenticate_token(&pending.challenge)
+            .await
+            .is_err());
+        assert!(auth
+            .authenticate_browser_form(&browser, &Method::GET, "")
+            .await
+            .is_err());
+        crate::account_store::delete_totp(db, first.id)
+            .await
+            .unwrap();
         let foreign = claims(other, subject);
         assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
         for invalid in [
