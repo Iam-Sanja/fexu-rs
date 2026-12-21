@@ -146,10 +146,8 @@ HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
-Verified callback identity resolution (PR #440 merged after successful CI): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+### OIDC second factor in development
 
-Live callback browser binding (PR #441 merged after successful CI): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
+The private callback resolves an exact issuer and subject against an active local account. [PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) added the pending challenge for confirmed TOTP. The separate completion path checks the original browser and identity link before accepting a fresh TOTP or a recovery code. Password MFA cannot complete this challenge. See the [OIDC contract](auth-oidc-contract.md#pending-oidc-login) for the transaction and retry rules.
 
-Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
-
-The private callback returns `MfaPending` for linked accounts with confirmed TOTP. The anonymous browser session remains valid. The password MFA handler cannot redeem this challenge. Public OIDC sign-in and remote MFA completion remain disabled.
+Public remote sign-in remains disabled. `RemoteProtocol::is_implemented()` continues to return `false`.

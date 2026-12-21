@@ -5,6 +5,7 @@
 
 mod authorization;
 mod callback;
+mod callback_mfa;
 mod claims;
 mod config;
 mod connection_plan;

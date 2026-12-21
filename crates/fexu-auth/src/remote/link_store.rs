@@ -16,11 +16,19 @@ pub(super) async fn resolve(
     db: &impl ConnectionTrait,
     claims: &ValidatedClaims,
 ) -> Result<Uuid, AuthError> {
+    Ok(resolve_link(db, claims).await?.0)
+}
+
+async fn resolve_link(
+    db: &impl ConnectionTrait,
+    claims: &ValidatedClaims,
+) -> Result<(Uuid, Uuid), AuthError> {
     let backend = db.get_database_backend();
     if !matches!(backend, DatabaseBackend::Sqlite | DatabaseBackend::Postgres) {
         return Err(AuthError::InvalidCredentials);
     }
-    let sql = "SELECT CAST(u.id AS TEXT) AS local_id, l.issuer, l.subject \
+    let sql = "SELECT CAST(u.id AS TEXT) AS local_id, CAST(l.id AS TEXT) AS link_id, \
+        l.issuer, l.subject \
         FROM _fexu_oidc_links l JOIN _fexu_users u ON u.id=l.user_id \
         WHERE l.issuer=$1 AND l.subject=$2 AND u.is_active=TRUE";
     let values = [claims.issuer.clone().into(), claims.subject.clone().into()];
@@ -43,17 +51,14 @@ pub(super) async fn resolve(
         .try_get("", "local_id")
         .map_err(|_| AuthError::InvalidCredentials)?;
     let id = Uuid::parse_str(&id).map_err(|_| AuthError::InvalidCredentials)?;
-    if id.is_nil() {
+    let link: String = row
+        .try_get("", "link_id")
+        .map_err(|_| AuthError::InvalidCredentials)?;
+    let link = Uuid::parse_str(&link).map_err(|_| AuthError::InvalidCredentials)?;
+    if id.is_nil() || link.is_nil() {
         return Err(AuthError::InvalidCredentials);
     }
-    Ok(id)
-}
-
-// A password challenge uses a bare digest. Keep OIDC challenges out of that
-// completion path, which cannot recheck the original browser and identity link.
-fn callback_challenge_hash(anonymous_id: Uuid, challenge: &str) -> String {
-    let binding = format!("{anonymous_id}:{challenge}");
-    format!("oidc:{}", crate::service::digest(&binding))
+    Ok((id, link))
 }
 
 // Only issuing a fresh session consumes the anonymous session.
@@ -74,15 +79,11 @@ pub(super) async fn issue_callback_session(
         return Err(AuthError::InvalidCredentials);
     }
     let tx = auth.db.begin().await.map_err(AuthError::database)?;
-    let locked = tx
-        .execute(Statement::from_sql_and_values(
-            backend,
-            "UPDATE _fexu_users SET is_active=is_active WHERE id=$1 AND is_active=TRUE",
-            [uuid_value(backend, user_id)],
-        ))
-        .await
-        .map_err(AuthError::database)?;
-    if locked.rows_affected() != 1 || resolve(&tx, claims).await? != user_id {
+    if !lock_active(&tx, user_id).await? {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let (owner, link_id) = resolve_link(&tx, claims).await?;
+    if owner != user_id {
         return Err(AuthError::InvalidCredentials);
     }
     let requires_mfa = crate::account_store::find_totp(&tx, user_id)
@@ -93,6 +94,49 @@ pub(super) async fn issue_callback_session(
         return Err(AuthError::InvalidCredentials);
     }
     // A no-op update locks the live browser while MFA is pending.
+    let revoke_at = (!requires_mfa).then_some(now);
+    update_browser(&tx, auth, anonymous_id, token, now, revoke_at).await?;
+    if claims.expires_at <= unix_now()? {
+        return Err(AuthError::InvalidCredentials);
+    }
+    if requires_mfa {
+        let expires_at = claims.expires_at.min(now.saturating_add(300));
+        let pending =
+            super::callback_mfa::stage(&tx, user_id, link_id, anonymous_id, now, expires_at)
+                .await?;
+        tx.commit().await.map_err(AuthError::database)?;
+        return Err(AuthError::MfaPending(pending));
+    }
+    let issued = insert_callback_session(&tx, auth, user_id, now).await?;
+    tx.commit().await.map_err(AuthError::database)?;
+    Ok(issued)
+}
+
+pub(super) async fn lock_active(
+    tx: &impl ConnectionTrait,
+    user_id: Uuid,
+) -> Result<bool, AuthError> {
+    let backend = tx.get_database_backend();
+    let locked = tx
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE _fexu_users SET is_active=is_active WHERE id=$1 AND is_active=TRUE",
+            [uuid_value(backend, user_id)],
+        ))
+        .await
+        .map_err(AuthError::database)?;
+    Ok(locked.rows_affected() == 1)
+}
+
+pub(super) async fn update_browser(
+    tx: &impl ConnectionTrait,
+    auth: &AuthService,
+    anonymous_id: Uuid,
+    token: &str,
+    now: i64,
+    revoke_at: Option<i64>,
+) -> Result<(), AuthError> {
+    let backend = tx.get_database_backend();
     let browser = tx
         .execute(Statement::from_sql_and_values(
             backend,
@@ -100,7 +144,7 @@ pub(super) async fn issue_callback_session(
              WHERE id=$2 AND token_hash=$3 AND revoked_at IS NULL \
              AND created_at<=$4 AND expires_at>$4 AND last_seen_at >= $5",
             [
-                Value::BigInt((!requires_mfa).then_some(now)),
+                Value::BigInt(revoke_at),
                 uuid_value(backend, anonymous_id),
                 crate::service::digest(token).into(),
                 now.into(),
@@ -109,40 +153,30 @@ pub(super) async fn issue_callback_session(
         ))
         .await
         .map_err(AuthError::database)?;
-    if browser.rows_affected() != 1 || claims.expires_at <= unix_now()? {
+    if browser.rows_affected() != 1 {
         return Err(AuthError::InvalidCredentials);
     }
-    if requires_mfa {
-        let challenge = crate::service::random_token();
-        let expires_at = claims.expires_at.min(now.saturating_add(300));
-        crate::account_store::insert_challenge(
-            &tx,
-            Uuid::new_v4(),
-            user_id,
-            &callback_challenge_hash(anonymous_id, &challenge),
-            now,
-            expires_at,
-        )
-        .await?;
-        tx.commit().await.map_err(AuthError::database)?;
-        return Err(AuthError::MfaPending(crate::error::PendingLogin {
-            challenge,
-            expires_at,
-        }));
-    }
-    let account = crate::store::find_user_by_id(&tx, user_id)
+    Ok(())
+}
+
+pub(super) async fn insert_callback_session(
+    tx: &impl ConnectionTrait,
+    auth: &AuthService,
+    user_id: Uuid,
+    now: i64,
+) -> Result<crate::service::IssuedSession, AuthError> {
+    let account = crate::store::find_user_by_id(tx, user_id)
         .await?
         .ok_or(AuthError::InvalidCredentials)?;
-    crate::store::update_last_login(&tx, user_id, now).await?;
+    crate::store::update_last_login(tx, user_id, now).await?;
     let issued = crate::service::insert_session(
-        &tx,
+        tx,
         &auth.config.csrf_secret,
         user_id,
         now,
         now.saturating_add(auth.config.session_ttl_secs),
     )
     .await?;
-    tx.commit().await.map_err(AuthError::database)?;
     Ok(crate::service::IssuedSession {
         cookie: crate::cookie::set_cookie(
             &auth.config,
@@ -156,7 +190,7 @@ pub(super) async fn issue_callback_session(
     })
 }
 
-fn uuid_value(backend: DatabaseBackend, id: Uuid) -> Value {
+pub(super) fn uuid_value(backend: DatabaseBackend, id: Uuid) -> Value {
     match backend {
         DatabaseBackend::Postgres => Value::Uuid(Some(id)),
         _ => id.to_string().into(),
@@ -711,6 +745,7 @@ pub(crate) async fn http_unlink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::remote::callback_mfa;
     use crate::security_tests::{codes, session_count};
     use crate::{AuthConfig, AuthService};
     use fexu_db::driver::DatabaseConnection;
@@ -756,6 +791,75 @@ mod tests {
 
     async fn seed(db: &DatabaseConnection, user: Uuid, issuer: &str, subject: &str) -> bool {
         seed_id(db, user, issuer, subject).await.is_some()
+    }
+
+    struct PendingBrowser {
+        headers: HeaderMap,
+        id: Uuid,
+        csrf: String,
+        challenge: String,
+    }
+
+    impl PendingBrowser {
+        async fn start(auth: &AuthService, issuer: &str, subject: &str) -> Self {
+            let anonymous = auth
+                .ensure_anonymous_session(&HeaderMap::new())
+                .await
+                .unwrap();
+            let cookie = anonymous.cookie.unwrap();
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                axum::http::header::COOKIE,
+                cookie.split(';').next().unwrap().parse().unwrap(),
+            );
+            let mut callback = super::super::provider::CallbackClaims {
+                claims: claims(issuer, subject),
+                anonymous_session_id: anonymous.session_id,
+            };
+            let deadline = unix_now().unwrap() + 120;
+            callback.claims.expires_at = deadline;
+            let Err(AuthError::MfaPending(pending)) =
+                callback.issue_session(auth, &headers, &Method::GET).await
+            else {
+                panic!("confirmed TOTP must require a challenge");
+            };
+            assert_eq!(pending.expires_at, deadline);
+            assert!(!format!("{pending:?}").contains(&pending.challenge));
+            let browser = Self {
+                headers,
+                id: anonymous.session_id,
+                csrf: anonymous.csrf_token,
+                challenge: pending.challenge,
+            };
+            assert_eq!(browser.record(auth.database()).await.0.expires_at, deadline);
+            browser
+        }
+
+        async fn record(
+            &self,
+            db: &DatabaseConnection,
+        ) -> (crate::account_store::ChallengeRow, Uuid) {
+            callback_mfa::lookup(db, self.id, &self.challenge)
+                .await
+                .unwrap()
+        }
+
+        async fn finish(
+            &self,
+            auth: &AuthService,
+            code: &str,
+        ) -> Result<crate::IssuedSession, AuthError> {
+            callback_mfa::complete(
+                auth,
+                &self.headers,
+                &Method::POST,
+                &self.csrf,
+                &self.challenge,
+                code,
+                "oidc",
+            )
+            .await
+        }
     }
 
     async fn contract(db: &DatabaseConnection) {
@@ -842,53 +946,116 @@ mod tests {
         let (current, _) = codes(&auth, first.id).await;
         let recovery = auth.confirm_totp(&actor, &current).await.unwrap();
         let before = session_count(&auth, first.id).await;
-        let now = unix_now().unwrap();
-        let anonymous = auth
-            .ensure_anonymous_session(&HeaderMap::new())
-            .await
-            .unwrap();
-        let cookie = anonymous.cookie.unwrap();
-        browser.insert(
-            axum::http::header::COOKIE,
-            cookie.split(';').next().unwrap().parse().unwrap(),
-        );
-        let mut callback = super::super::provider::CallbackClaims {
-            claims: claims(issuer, subject),
-            anonymous_session_id: anonymous.session_id,
-        };
-        callback.claims.expires_at = now + 120;
-        let Err(AuthError::MfaPending(pending)) =
-            callback.issue_session(&auth, &browser, &Method::GET).await
-        else {
-            panic!("confirmed TOTP must require a challenge");
-        };
-        assert_eq!(pending.expires_at, now + 120);
-        assert!(!format!("{pending:?}").contains(&pending.challenge));
-        let hash = callback_challenge_hash(anonymous.session_id, &pending.challenge);
-        let challenge = crate::account_store::find_challenge(db, &hash)
-            .await
-            .unwrap()
-            .unwrap();
+        let step = PendingBrowser::start(&auth, issuer, subject).await;
+        let (challenge, link) = step.record(db).await;
         assert_eq!(challenge.user_id, first.id);
-        assert_eq!(challenge.expires_at, pending.expires_at);
         assert!(challenge.consumed_at.is_none());
+        assert_eq!(challenge.attempts, 0);
         assert_eq!(session_count(&auth, first.id).await, before);
-        assert!(auth.authenticate_token(&pending.challenge).await.is_err());
+        assert!(auth.authenticate_token(&step.challenge).await.is_err());
         let browser_actor = auth
-            .authenticate_browser_form(&browser, &Method::GET, "")
+            .authenticate_browser_form(&step.headers, &Method::GET, "")
             .await
             .unwrap();
         assert!(matches!(
             browser_actor,
-            BrowserActor::Anonymous { session_id } if session_id == anonymous.session_id
+            BrowserActor::Anonymous { session_id } if session_id == step.id
         ));
 
-        // Even a valid recovery code must not complete OIDC via password login.
         let code = &recovery.codes[0];
         let result = auth
-            .complete_pending_login(&pending.challenge, code, "oidc", None)
+            .complete_pending_login(&step.challenge, code, "oidc", None)
             .await;
         assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+        let submit = |method, csrf| {
+            callback_mfa::complete(
+                &auth,
+                &step.headers,
+                method,
+                csrf,
+                &step.challenge,
+                code,
+                "oidc",
+            )
+        };
+        assert!(submit(&Method::GET, &step.csrf).await.is_err());
+        assert!(submit(&Method::POST, "").await.is_err());
+        let mut foreign = PendingBrowser::start(&auth, issuer, subject).await;
+        foreign.challenge.clone_from(&step.challenge);
+        assert!(foreign.finish(&auth, code).await.is_err());
+        assert_eq!(step.record(db).await.0.attempts, 0);
+        assert!(step.finish(&auth, "invalid").await.is_err());
+        assert_eq!(step.record(db).await.0.attempts, 1);
+        assert_eq!(session_count(&auth, first.id).await, before);
+
+        // Different valid factors race for one browser and one challenge.
+        let (left, right) = tokio::join!(
+            step.finish(&auth, code),
+            step.finish(&auth, &recovery.codes[1]),
+        );
+        assert_ne!(left.is_ok(), right.is_ok());
+        let issued = left.or(right).unwrap();
+        let signed_in = auth.authenticate_token(&issued.token).await.unwrap();
+        assert_eq!(signed_in.id, first.id);
+        assert_ne!(signed_in.session_id, step.id);
+        assert!(!signed_in.is_staff && !signed_in.is_superuser);
+        assert_eq!(
+            issued.clear_cookies,
+            vec![auth.clear_anonymous_cookie().unwrap()]
+        );
+        assert_eq!(session_count(&auth, first.id).await, before + 1);
+        assert!(step.record(db).await.0.consumed_at.is_some());
+        assert!(step.finish(&auth, &recovery.codes[2]).await.is_err());
+        assert!(auth
+            .authenticate_browser_form(&step.headers, &Method::GET, "")
+            .await
+            .is_err());
+        let remaining = crate::account_store::unused_recovery(db, first.id)
+            .await
+            .unwrap();
+        assert_eq!(remaining.len(), recovery.codes.len() - 1);
+
+        // Disabling and restoring access must not revive an old challenge.
+        let disabled = PendingBrowser::start(&auth, issuer, subject).await;
+        let now = unix_now().unwrap();
+        let code = &recovery.codes[2];
+        crate::store::set_active(db, first.id, false, now)
+            .await
+            .unwrap();
+        assert!(disabled.finish(&auth, code).await.is_err());
+        crate::store::set_active(db, first.id, true, now)
+            .await
+            .unwrap();
+        assert!(disabled.record(db).await.0.consumed_at.is_some());
+
+        let stale = PendingBrowser::start(&auth, issuer, subject).await;
+        let idle = auth.config.idle_timeout_secs;
+        unlink_bound(db, &actor, link, now + 300, idle)
+            .await
+            .unwrap();
+        assert!(seed(db, first.id, issuer, subject).await);
+        assert!(stale.finish(&auth, code).await.is_err());
+        assert!(stale.record(db).await.0.consumed_at.is_some());
+
+        let expired = PendingBrowser::start(&auth, issuer, subject).await;
+        let id = expired.record(db).await.0.id;
+        let backend = db.get_database_backend();
+        db.execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE _fexu_login_challenges SET expires_at=$1 WHERE id=$2",
+            [now.into(), uuid_value(backend, id)],
+        ))
+        .await
+        .unwrap();
+        assert!(expired.finish(&auth, code).await.is_err());
+        assert_eq!(session_count(&auth, first.id).await, before + 1);
+
+        let valid = PendingBrowser::start(&auth, issuer, subject).await;
+        let (_, next) = codes(&auth, first.id).await;
+        let issued = valid.finish(&auth, &next).await.unwrap();
+        assert_eq!(issued.user.id, first.id);
+        assert_eq!(session_count(&auth, first.id).await, before + 2);
+        // The rejected attempts must have left this recovery code usable.
         auth.disable_totp(&actor, &password, code).await.unwrap();
 
         let foreign = claims(other, subject);
