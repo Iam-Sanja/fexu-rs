@@ -121,7 +121,11 @@ pub(super) async fn issue_callback_session(
     .await?;
     tx.commit().await.map_err(AuthError::database)?;
     Ok(crate::service::IssuedSession {
-        cookie: crate::cookie::set_cookie(&auth.config, &issued.token, auth.config.session_ttl_secs),
+        cookie: crate::cookie::set_cookie(
+            &auth.config,
+            &issued.token,
+            auth.config.session_ttl_secs,
+        ),
         token: issued.token,
         csrf_token: issued.csrf_token,
         clear_cookies: vec![auth.clear_anonymous_cookie()?],
