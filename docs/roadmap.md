@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-21. Reviewed baseline: `e796e56`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-21. Reviewed baseline: `099e2da`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -47,24 +47,7 @@ See the [0.3.0 acceptance plan](release-candidate-0.3.md) for release gates.
 
 - **Storage [#96](https://github.com/Iam-Sanja/fexu-rs/issues/96):** backend-neutral local/S3-compatible implementation, authorization, quotas, orphan cleanup, user deletion and media corruption/restore tests. Per-ID settled quota release passed in #296; opt-in local fenced quota cleanup passed in #297. Bounded local quota worker integration passed in #298. Explicit fenced S3 quota release passed in #299. Permanent fencing of ordinary abandoned S3 media passed in #300. Atomic owner quota resizing passed in #301. Read-only owner quota audit passed in #302. Explicit verified historical quota journaling passed in #303. Verified referenced legacy media adoption passed in #304. Bounded owner-scoped legacy candidate discovery passed in #305. Operator-guided migration workflow and shared runtime acceptance passed in #306. Offline SQLite/local namespace restore drill passed in #316. Real PostgreSQL dump/restore with local media namespace passed in #317. Isolated SQLite/S3 current-object restore drill passed in #318. Combined PostgreSQL/S3 current-object restore passed in #319. Local writer subprocess termination and SQLite recovery passed in #320. PostgreSQL local writer subprocess recovery passed in #321. SQLite/S3 writer subprocess recovery after acknowledged publication passed in #322. PostgreSQL/S3 writer subprocess recovery passed in #323. Opt-in transactional reserved media form adapter passed in #324. Scoped generated model media update adapter passed in #325. Transactional generated model media creation adapter passed in #326. Scoped reference-aware model deletion adapter passed in #327. Explicit derived model form media binding passed in #328. Derived multipart media binding passed in #329. Opt-in audited admin media updates passed in #336. Audited admin create and delete adapters passed in #337. Checked reserved media declarations and ordinary admin write boundaries passed all 19 checks in #338. Direct HTTP boundary regression coverage passed all 19 checks in #339. Pre-existing bulk draft and form draft regression coverage passed all 19 checks in #340. Native list-edit suppression and HTTP regression coverage passed all 19 checks in #341. The 0.2.0 upgrade matrix now includes a linked local attachment fixture for SQLite and PostgreSQL. Cross-version S3, automated remote release, physical inventory, version-history recovery and production acceptance remain open. Full image decoding and malware scanning must not be claimed unless actually integrated.
 
-Read-only OIDC identity HTML page (unreleased, PR #436 merged after successful CI): `GET /auth/oidc/identities` uses the existing owner-bound live-session listing and optional UUID cursor. Issuer and subject are HTML-escaped; successful pages use no-store and a restrictive Content Security Policy. HTML unlink forms, remote login/MFA and complete browser acceptance remain pending.
-
-HTML HTTP contract tests (PR #437 merged after successful CI): shared SQLite/PostgreSQL tests exercise the mounted identity page, account isolation, unauthenticated rejection, no-store and Content Security Policy headers.
-
-HTML unlink forms (unreleased, PR #438 merged after successful CI): the identity page posts to `/auth/oidc/identities/unlink` with session CSRF, password, optional TOTP and explicit confirmation. The handler uses existing reauthentication and owner-bound last-login protection, then redirects to the listing on success. CSP restricts form submission to the same origin. Shared backend tests reject missing CSRF and absent affirmative confirmation; positive browser acceptance and remote login/MFA remain pending.
-
-HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/PostgreSQL tests submit valid password and CSRF form data, reject foreign link removal, verify HTTP 303 redirect and no-store, and confirm persisted removal of only the owned identity. Real browser and remote login/MFA acceptance remain pending.
-
-Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
-
-Verified callback identity resolution (PR #440 merged after successful CI): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
-
-Live callback browser binding (PR #441 merged after successful CI): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
-
-Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
-
-The private callback now returns a browser-bound MFA challenge for linked accounts with confirmed TOTP. The browser remains anonymous. Next, recheck the live browser, active account and identity link when completing MFA, then issue a session atomically. Public OIDC sign-in remains disabled.
-- **Identity [#85](https://github.com/Iam-Sanja/fexu-rs/issues/85), [#172–175](https://github.com/Iam-Sanja/fexu-rs/issues/172):** opt-in OIDC authorization code + PKCE, account linking and replay controls, tested against a local mock provider and existing session/CSRF requirements.
+- **Identity [#85](https://github.com/Iam-Sanja/fexu-rs/issues/85).** Authenticated identity listing and unlink are available in the workspace. The private callback resolves an active linked account and checks the anonymous browser. [PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) added pending MFA. The next step completes TOTP or recovery in one database transaction. Public sign-in still requires the [protocol](https://github.com/Iam-Sanja/fexu-rs/issues/172), [linking](https://github.com/Iam-Sanja/fexu-rs/issues/173) and [mock and browser](https://github.com/Iam-Sanja/fexu-rs/issues/174) acceptance tests.
 - **Runtime [#87](https://github.com/Iam-Sanja/fexu-rs/issues/87), [#88](https://github.com/Iam-Sanja/fexu-rs/issues/88):** scoped worker acceptance and shared-cache contracts completed; production gates remain independent.
 - **Reusable apps [#86](https://github.com/Iam-Sanja/fexu-rs/issues/86):** compile-time-compatible versioned app distribution and upgrade lifecycle.
 - **Operations [#94](https://github.com/Iam-Sanja/fexu-rs/issues/94):** observability, readiness, graceful shutdown, least-privilege deployment, PostgreSQL/media backup-and-restore drills and incident guidance.
@@ -72,7 +55,16 @@ The private callback now returns a browser-bound MFA challenge for linked accoun
 
 Each workstream needs its own API, security and multi-backend review. The release gates are operations (#94), cross-backend acceptance (#93), and upgrade acceptance from published 0.2.0 (#92), including separate API-template migration coverage on SQLite and PostgreSQL. Prioritize local/S3 storage, worker reliability, optional shared cache, OIDC with its mandatory security tests, a minimal reusable-app contract and English-first locale foundations. Defer general multilingual stored records ([#193](https://github.com/Iam-Sanja/fexu-rs/issues/193); the [Northline pilot](record-content-translations.md) verifies companion storage and explicit fallback in the opt-in Board example, not an admin editor), broader ORM/admin API expansion and optional distributed auth limiting (#175) to v0.4.0; comparative benchmarks (#95) target v0.5.0. These are planning targets, not shipped features. See [issue backlog](https://github.com/Iam-Sanja/fexu-rs/issues) and [milestones](https://github.com/Iam-Sanja/fexu-rs/milestones). **v0.3.0 is not automatically production-certified.** Unmet commitments can be deferred explicitly or block that release after maintainers reassess scope.
 
-Milestone backlog review (2026-12-18; open issues only, excluding pull requests): v0.3.0 has 14, v0.4.0 has 7, v0.5.0 has 1 and v1.0 has 1. OIDC issues #172, #173 and #174 remain v0.3.0 gates; #175 remains optional for v0.4.0. PR #426 is merged; private reauthenticated unlink passed CI, security and documentation checks. Public listing/unlink routes, remote login/MFA and complete browser/mock acceptance remain open. No release gate is closed by this slice.
+### Milestone review on 2026-12-21
+
+These counts include open issues only. Pull requests are tracked separately.
+
+| Milestone | Open issues | Scope |
+| --- | ---: | --- |
+| [v0.3.0](https://github.com/Iam-Sanja/fexu-rs/milestone/1) | 14 | OIDC acceptance, storage, operations, upgrades, apps, forms, admin, CLI and locales |
+| [v0.4.0](https://github.com/Iam-Sanja/fexu-rs/milestone/2) | 7 | Optional distributed auth controls (#175), multilingual records, ORM, admin and web utilities |
+| [v0.5.0](https://github.com/Iam-Sanja/fexu-rs/milestone/3) | 1 | Reproducible cross-framework scorecard (#95) |
+| [v1.0.0](https://github.com/Iam-Sanja/fexu-rs/milestone/4) | 1 | Django capability tracker (#58) |
 
 ## Independent longer-term tracks
 

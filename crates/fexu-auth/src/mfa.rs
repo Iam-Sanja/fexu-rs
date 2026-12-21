@@ -10,7 +10,7 @@ use crate::totp::{
     open_stored, otpauth_uri, random_secret, reauth_proof, reauth_valid, recovery_codes,
     recovery_format, recovery_hash, seal, seal_format, RecoveryFormat, SealFormat,
 };
-use fexu_db::driver::TransactionTrait;
+use fexu_db::driver::{ConnectionTrait, TransactionTrait};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,8 +135,8 @@ impl AuthService {
         if self.limited(&key)? {
             return Err(AuthError::RateLimited);
         }
-        let row = self.totp_row(user.id).await?;
-        let secret = self.open_secret(user.id, &row).await?;
+        let row = Self::totp_row(self.database(), user.id).await?;
+        let secret = self.open_secret(self.database(), user.id, &row).await?;
         let now = unix_now()?;
         let step = match accept_totp(&secret, code, now, None) {
             Ok(step) => step,
@@ -470,13 +470,18 @@ impl AuthService {
             .is_some_and(|row| row.confirmed_at.is_some()))
     }
 
-    async fn totp_row(&self, user_id: Uuid) -> Result<TotpRow, AuthError> {
-        account_store::find_totp(self.database(), user_id)
+    async fn totp_row(db: &impl ConnectionTrait, user_id: Uuid) -> Result<TotpRow, AuthError> {
+        account_store::find_totp(db, user_id)
             .await?
             .ok_or_else(|| AuthError::Validation("totp is not enrolled".into()))
     }
 
-    async fn open_secret(&self, user_id: Uuid, row: &TotpRow) -> Result<Vec<u8>, AuthError> {
+    async fn open_secret(
+        &self,
+        db: &impl ConnectionTrait,
+        user_id: Uuid,
+        row: &TotpRow,
+    ) -> Result<Vec<u8>, AuthError> {
         let legacy = legacy_mfa_key(&self.config().csrf_secret);
         let secret = open_stored(
             &self.config().mfa_key,
@@ -487,31 +492,36 @@ impl AuthService {
         )?;
         if seal_format(&row.nonce)? == SealFormat::Legacy {
             let (nonce, ciphertext) = seal(&self.config().mfa_key, user_id, &secret)?;
-            account_store::update_totp_secret(
-                self.database(),
-                user_id,
-                &current_nonce(&nonce),
-                &ciphertext,
-            )
-            .await?;
+            account_store::update_totp_secret(db, user_id, &current_nonce(&nonce), &ciphertext)
+                .await?;
         }
         Ok(secret)
     }
 
     async fn accept_second_factor(&self, user_id: Uuid, code: &str) -> Result<(), AuthError> {
-        let row = self.totp_row(user_id).await?;
+        self.accept_second_factor_on(self.database(), user_id, code)
+            .await
+    }
+
+    pub(crate) async fn accept_second_factor_on(
+        &self,
+        db: &impl ConnectionTrait,
+        user_id: Uuid,
+        code: &str,
+    ) -> Result<(), AuthError> {
+        let row = Self::totp_row(db, user_id).await?;
         if row.confirmed_at.is_none() {
             return Err(AuthError::Validation("totp is not confirmed".into()));
         }
-        let secret = self.open_secret(user_id, &row).await?;
+        let secret = self.open_secret(db, user_id, &row).await?;
         let now = unix_now()?;
         if let Ok(step) = accept_totp(&secret, code, now, row.last_used_step) {
-            account_store::set_totp_step(self.database(), user_id, step).await?;
+            account_store::set_totp_step(db, user_id, step).await?;
             return Ok(());
         }
         let normalized = normalize_recovery(code)?;
         let legacy = legacy_mfa_key(&self.config().csrf_secret);
-        for (id, hash) in account_store::unused_recovery(self.database(), user_id).await? {
+        for (id, hash) in account_store::unused_recovery(db, user_id).await? {
             let Some(format) = recovery_format(&hash) else {
                 continue;
             };
@@ -522,7 +532,7 @@ impl AuthService {
                 RecoveryFormat::Legacy => recovery_hash(&legacy, user_id, &normalized),
             };
             if constant_eq(&hash, &expected) {
-                account_store::consume_recovery(self.database(), id, now).await?;
+                account_store::consume_recovery(db, id, now).await?;
                 return Ok(());
             }
         }
@@ -530,7 +540,7 @@ impl AuthService {
     }
 }
 
-fn factor_key(user_id: Uuid) -> String {
+pub(crate) fn factor_key(user_id: Uuid) -> String {
     format!("factor:{user_id}")
 }
 

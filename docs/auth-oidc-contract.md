@@ -99,7 +99,7 @@ Validation order is fixed. A later check must not run if an earlier check fails.
 1. Resolve the link by `(issuer, subject)` using the rules in the next section.
 2. On `Unlinked` or `Refused`, issue no session and do not write staff, superuser, or roles.
 3. On `Linked`, load the local user. If the user is missing or `is_active` is false, issue no session. Do not reactivate the user.
-4. If the local user has confirmed TOTP, stop with the existing `MfaPending` challenge. Do not set a session cookie and do not revoke the anonymous session. The OIDC result does not skip the second factor. A later `complete_pending_login` still refuses an inactive user and consumes the challenge.
+4. If the local user has confirmed TOTP, stop with the existing `MfaPending` challenge. Do not set a session cookie and do not revoke the anonymous session. The OIDC result does not skip the second factor. The OIDC completion path refuses an inactive user and consumes the challenge. The password-only `complete_pending_login` cannot redeem this challenge.
 5. Otherwise call the existing session insert only when `is_active` is true in that same transaction. Reading the flag earlier and inserting later is not enough, because `suspend_local` can commit in between. The new session id must differ from the anonymous session id. The anonymous session is revoked only in that insert, which is the same fixation rule as password login. The issued cookie uses the configured session name.
 6. Privileges on the issued session come from the local row and from role tables. They are not taken from the token.
 
@@ -268,10 +268,12 @@ HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
-Verified callback identity resolution (PR #440 merged after successful CI): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+### Pending OIDC login
 
-Live callback browser binding (PR #441 merged after successful CI): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
+[PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) keeps the browser anonymous when a verified callback resolves a linked account with confirmed TOTP. The challenge expires at the earlier of the verified claims deadline and five minutes.
 
-Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
+The private completion path uses the existing login challenge table. A random selector identifies the row and a separate random secret proves possession. The stored `oidc:` record includes the immutable link ID and a digest over the anonymous session ID, link ID and complete challenge. No raw challenge, provider token or factor code is persisted in that record. Password MFA looks up a bare digest and cannot redeem it.
 
-When TOTP is confirmed, the private callback checks and locks the live anonymous session without revoking it. It returns `MfaPending` and stores a digest bound to the anonymous session ID. The `oidc:` prefix on the stored digest keeps the challenge out of password login. Expiry is the earlier of the verified claims deadline and five minutes. OIDC completion still needs to recheck the link and active account before it can replace the anonymous session.
+Completion requires POST and a valid anonymous cookie and CSRF token. After checking the binding, the transaction locks the active account and confirmed factor and checks that the original link still belongs to that account. Removing and recreating an identical issuer/subject pair gives it a new ID and invalidates the old challenge. Invalid codes count toward the five-attempt limit. The existing per-client and per-account rate limits also apply.
+
+A successful transaction records the TOTP step or spends a recovery code, consumes the challenge, revokes the live anonymous session and inserts a fresh local session. A failed insert rolls those writes back. The public sign-in routes and full mock-provider and browser acceptance remain outstanding.

@@ -149,10 +149,8 @@ HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
-Verified callback identity resolution (PR #440 merged after successful CI): internal callback claims can resolve an existing active local user by exact issuer and subject, rejecting expired claims and nil anonymous-session IDs. This is only a lookup, not a session grant; live anonymous-session binding, transactional link recheck, MFA and public remote login remain pending.
+### Completing the second factor in the development build
 
-Live callback browser binding (PR #441 merged after successful CI): internal GET resolution reauthenticates the anonymous browser cookie and requires its session ID to match the verified callback. Shared SQLite/PostgreSQL tests cover successful lookup, missing cookie, wrong method, mismatched session and expired claims. No session is issued; transactional recheck and MFA remain pending.
+The private OIDC callback keeps the browser anonymous until the local second factor succeeds. Use the same browser and submit a fresh authenticator code or an unused recovery code within five minutes. The provider token may expire sooner. If the browser session expires or the identity is unlinked, start a new sign-in. Reconnecting the identity does not restore an earlier challenge.
 
-Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
-
-For accounts with TOTP enabled, the experimental OIDC callback leaves the browser signed out until the second factor succeeds. The existing password login form cannot complete an OIDC challenge. Public OIDC sign-in remains unavailable.
+The password login form cannot complete an OIDC challenge. Public OIDC sign-in remains disabled. This change requires no new configuration or migration.

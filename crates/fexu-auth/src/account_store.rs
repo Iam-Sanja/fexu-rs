@@ -281,27 +281,45 @@ pub async fn find_challenge(
     db: &impl ConnectionTrait,
     token_hash: &str,
 ) -> Result<Option<ChallengeRow>, AuthError> {
+    let condition = Expr::col(Alias::new("token_hash")).eq(token_hash);
+    Ok(challenge_record(db, condition).await?.map(|(row, _)| row))
+}
+
+pub async fn challenge_by_id(
+    db: &impl ConnectionTrait,
+    id: Uuid,
+) -> Result<Option<(ChallengeRow, String)>, AuthError> {
+    let condition = Expr::col(Alias::new("id")).eq(uuid_expr(db, id));
+    challenge_record(db, condition).await
+}
+
+async fn challenge_record(
+    db: &impl ConnectionTrait,
+    condition: fexu_db::driver::sea_query::SimpleExpr,
+) -> Result<Option<(ChallengeRow, String)>, AuthError> {
     let mut query = Query::select();
     query
         .columns([
             Alias::new("id"),
             Alias::new("user_id"),
+            Alias::new("token_hash"),
             Alias::new("expires_at"),
             Alias::new("attempts"),
             Alias::new("consumed_at"),
         ])
         .from(Alias::new(LOGIN_CHALLENGES))
-        .and_where(Expr::col(Alias::new("token_hash")).eq(token_hash));
+        .and_where(condition);
     let Some(row) = one(db, &query).await? else {
         return Ok(None);
     };
-    Ok(Some(ChallengeRow {
+    let challenge = ChallengeRow {
         id: required_uuid(&row, "id")?,
         user_id: required_uuid(&row, "user_id")?,
         expires_at: required_i64(&row, "expires_at")?,
         attempts: required_i64(&row, "attempts")?,
         consumed_at: optional_i64(&row, "consumed_at")?,
-    }))
+    };
+    Ok(Some((challenge, required_text(&row, "token_hash")?)))
 }
 
 pub async fn bump_challenge(
