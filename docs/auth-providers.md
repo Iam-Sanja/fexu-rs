@@ -77,6 +77,10 @@ The default auth router retains owner-only identity management. `GET /auth/oidc/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
+### Disabling the optional router
+
+Remove the discovery call and the router merge together. Retain the same database, keys and cookie namespace. Verify that `GET /oidc` and `GET /oidc/callback` return 404 and the password routes still work. Existing local sessions survive this configuration change. To end one, use the CSRF-protected local logout route. Revoking sessions and removing identity links are separate operations. See the [HTTP session tests](auth-oidc-contract.md#http-session-lifecycle).
+
 ### Local MFA during OIDC sign-in
 
 The internal login callback exchanges the one-time authorization code, validates the signature and claims, then issues a session only for a linked, active account. [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) added completion of the local second factor. A verified email or role claim cannot create a link or grant local privileges.

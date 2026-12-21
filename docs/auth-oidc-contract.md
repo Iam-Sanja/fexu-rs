@@ -263,11 +263,22 @@ A successful transaction records the TOTP step or spends a recovery code, consum
 
 ### Signed provider tests
 
-Run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login` for the network-free flow. The PostgreSQL CI job runs `postgres_oidc_signed_login` in a disposable database. Both tests use a task-local HTTP issuer with freshly generated ES256 keys. Only test builds can substitute an in-memory stream for DNS and TLS. The application still parses provider metadata, sends the PKCE verifier to the token endpoint, fetches JWKS and validates the signed token before reading an account link.
+Run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login` for the network-free flow. The PostgreSQL CI job runs `postgres_oidc_signed_login` in a disposable database. The service and HTTP tests use a task-local HTTP issuer with freshly generated ES256 keys. Only test builds can substitute an in-memory stream for DNS and TLS. The application still parses provider metadata, sends the PKCE verifier to the token endpoint, fetches JWKS and validates the signed token before reading an account link.
 
 The issuer checks S256, the client ID and the exact callback URI. It spends an authorization code once. The tests exercise signature and claim failures, unknown and retired keys, different issuers, email collisions, privilege claims, session fixation, concurrent callbacks, logout replay, deactivation, unlink, closure and local MFA. A tracing capture checks for authorization codes, nonces, state, PKCE verifiers, access and ID tokens, local passwords and email. SQLite also exercises the token endpoint timeout.
 
 The signed provider tests pass the callback parameters directly to the private provider. [PR #445](https://github.com/Iam-Sanja/fexu-rs/pull/445) completed the protocol and account-linking checks in #172 and #173.
+
+### HTTP session lifecycle
+
+`sqlite_oidc_signed_login_http` and `postgres_oidc_signed_login_http` send requests through the actual Axum routers in process. Each test uses its own database and the signed test issuer. The existing CI filter for `postgres_oidc_signed_login` selects both the service and HTTP tests.
+
+1. Pause the issuer after it spends the code and signs the response. Submit a duplicate callback, then log out with the original anonymous cookie and CSRF token. Release the response only after logout completes. The duplicate, delayed callback and replay must each return 403 with no session cookie or redirect. The issuer must see one exchange and the local session count must stay unchanged.
+2. Start a new sign-in. Verify a fresh local session ID and rejection of the old anonymous cookie. Read `/auth/me` and local role membership. Staff, superuser and admin claims from the signed token must grant no privileges.
+3. Rebuild the default router with the same keys and database. Check that the OIDC entry point and callback return 404. The existing session still works until local logout. The old cookie then fails and password login succeeds with the original link intact.
+4. With local MFA enabled, log out before submitting a recovery code. A rejected stale form must leave the code available for a fresh challenge. After successful use, a third challenge must reject the spent code.
+
+The synchronization point exists only in the test issuer. A bounded timeout detects a stalled exchange. The test makes no timing assumption about which concurrent request runs first.
 
 ### Browser acceptance
 

@@ -79,15 +79,25 @@ Upgrading does not enable discovery or remote sign-in. Apply the project's regul
 
 To turn OIDC off, remove the optional router and its startup discovery call, then restart. Keep the password routes, keys and link tables. Check local sign-in. Existing sessions remain valid until expiry or revocation. Signing out of Fexu leaves the provider session independent.
 
+For a rollback check, visit `/oidc` and `/oidc/callback` without any query string. Both should return 404. In a previously signed-in browser, check `/auth/me`, sign out locally and verify that the old session no longer works. Sign back in with the local password and check your linked identities. Keep the cookie namespace unchanged throughout the test.
+
 ### Completing the second factor in the development build
 
 The OIDC callback keeps the browser anonymous until the local second factor succeeds. Use the same browser and submit a fresh authenticator code or an unused recovery code within five minutes. The provider token may expire sooner. If the browser session expires or the identity is unlinked, start a new sign-in. Reconnecting the identity does not restore an earlier challenge.
 
-Use the verification form returned by the callback. The password login form cannot complete an OIDC challenge.
+Use the verification form returned by the callback. The password login form cannot complete an OIDC challenge. If you sign out before submitting a recovery code, discard that tab and start again. A form from the revoked session cannot spend the code. A code used successfully cannot be reused.
 
 ### Checking the internal login flow
 
-From the repository root, run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login`. The test creates a temporary database and signing keys, verifies the callback and completes local MFA. It needs no provider account, client secret, external network connection or application configuration. The simulated timeout takes about ten seconds.
+From the repository root, run the signed provider and HTTP tests together.
+
+```sh
+cargo test --locked -p fexu-auth --lib sqlite_oidc_signed_login
+```
+
+Look for both `sqlite_oidc_signed_login` and `sqlite_oidc_signed_login_http` to pass. The tests use temporary databases, generated keys and an in-memory issuer. The HTTP test pauses a token response until logout completes. It also checks local privileges, session replacement, password-only rollback and single-use recovery. The provider timeout test takes about ten seconds.
+
+The PostgreSQL CI job runs the same two tests against disposable databases. Confirm that `postgres_oidc_signed_login_http` appears in the job log. A real provider and reverse proxy still need separate staging verification.
 
 ### Running the Chromium login test
 

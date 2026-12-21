@@ -18,6 +18,7 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use tokio::io::DuplexStream;
+use tokio::sync::oneshot;
 use url::Url;
 
 pub(super) const ISSUER: &str = "https://identity.example.test";
@@ -59,6 +60,7 @@ struct State {
     fetches: usize,
     outage: Option<&'static str>,
     sensitive: Vec<String>,
+    pause: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
 }
 
 #[derive(Clone)]
@@ -85,6 +87,7 @@ impl Issuer {
             fetches: 0,
             outage: None,
             sensitive: vec![EMAIL.to_owned()],
+            pause: None,
         })))
     }
 
@@ -94,6 +97,16 @@ impl Issuer {
 
     pub(super) fn rotate(&self) {
         self.0.lock().unwrap().current = 1;
+    }
+
+    // Hold one signed response after the issuer has spent the authorization code.
+    pub(super) fn pause_next_token(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (ready, waiting) = oneshot::channel();
+        let (resume, paused) = oneshot::channel();
+        let mut state = self.0.lock().unwrap();
+        assert!(state.pause.is_none());
+        state.pause = Some((ready, paused));
+        (waiting, resume)
     }
 
     pub(super) fn exchanges(&self) -> usize {
@@ -306,6 +319,13 @@ async fn respond(
             None => (400, json!({"error": "invalid_grant"})),
         }
     };
+    if path == "/token" && status == 200 {
+        let pause = issuer.0.lock().unwrap().pause.take();
+        if let Some((ready, paused)) = pause {
+            let _ = ready.send(());
+            let _ = paused.await;
+        }
+    }
     Ok(Response::builder()
         .status(status)
         .header("content-type", "application/json")
