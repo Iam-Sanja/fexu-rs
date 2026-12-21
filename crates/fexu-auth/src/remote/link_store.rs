@@ -49,6 +49,90 @@ pub(super) async fn resolve(
     Ok(id)
 }
 
+// Consume the anonymous session and issue a fresh local session atomically.
+// MFA accounts remain fail-closed until the challenge path is integrated.
+#[allow(dead_code)]
+pub(super) async fn issue_callback_session(
+    auth: &AuthService,
+    claims: &ValidatedClaims,
+    user_id: Uuid,
+    anonymous_id: Uuid,
+    token: &str,
+) -> Result<crate::service::IssuedSession, AuthError> {
+    let backend = auth.db.get_database_backend();
+    if !matches!(backend, DatabaseBackend::Sqlite | DatabaseBackend::Postgres)
+        || auth.config.idle_timeout_secs < 0
+        || user_id.is_nil()
+        || anonymous_id.is_nil()
+    {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let tx = auth.db.begin().await.map_err(AuthError::database)?;
+    let locked = tx
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE _fexu_users SET is_active=is_active WHERE id=$1 AND is_active=TRUE",
+            [uuid_value(backend, user_id)],
+        ))
+        .await
+        .map_err(AuthError::database)?;
+    if locked.rows_affected() != 1 || resolve(&tx, claims).await? != user_id {
+        return Err(AuthError::InvalidCredentials);
+    }
+    if crate::account_store::find_totp(&tx, user_id)
+        .await?
+        .is_some_and(|row| row.confirmed_at.is_some())
+    {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let now = unix_now()?;
+    if claims.expires_at <= now {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let consumed = tx
+        .execute(Statement::from_sql_and_values(
+            backend,
+            "UPDATE _fexu_anonymous_sessions SET revoked_at=$1 \
+             WHERE id=$2 AND token_hash=$3 AND revoked_at IS NULL \
+             AND created_at<=$1 AND expires_at>$1 AND last_seen_at >= $4",
+            [
+                now.into(),
+                uuid_value(backend, anonymous_id),
+                crate::service::digest(token).into(),
+                now.saturating_sub(auth.config.idle_timeout_secs).into(),
+            ],
+        ))
+        .await
+        .map_err(AuthError::database)?;
+    if consumed.rows_affected() != 1 || claims.expires_at <= unix_now()? {
+        return Err(AuthError::InvalidCredentials);
+    }
+    let account = crate::store::find_user_by_id(&tx, user_id)
+        .await?
+        .ok_or(AuthError::InvalidCredentials)?;
+    crate::store::update_last_login(&tx, user_id, now).await?;
+    let issued = crate::service::insert_session(
+        &tx,
+        &auth.config.csrf_secret,
+        user_id,
+        now,
+        now.saturating_add(auth.config.session_ttl_secs),
+    )
+    .await?;
+    tx.commit().await.map_err(AuthError::database)?;
+    Ok(crate::service::IssuedSession {
+        cookie: crate::cookie::set_cookie(
+            &auth.config,
+            &issued.token,
+            auth.config.session_ttl_secs,
+        ),
+        token: issued.token,
+        csrf_token: issued.csrf_token,
+        clear_cookies: vec![auth.clear_anonymous_cookie()?],
+        user: crate::service::public_user(&account),
+    })
+}
+
 fn uuid_value(backend: DatabaseBackend, id: Uuid) -> Value {
     match backend {
         DatabaseBackend::Postgres => Value::Uuid(Some(id)),
@@ -710,6 +794,25 @@ mod tests {
         callback.claims.expires_at = unix_now().unwrap();
         assert!(callback
             .resolve_browser_user(&auth, &browser, &Method::GET)
+            .await
+            .is_err());
+        callback.claims.expires_at = unix_now().unwrap() + 300;
+        let replay = super::super::provider::CallbackClaims {
+            claims: claims(issuer, subject),
+            anonymous_session_id: anonymous.session_id,
+        };
+        let mut replay = replay;
+        replay.claims.expires_at = callback.claims.expires_at;
+        let issued = callback
+            .issue_session(&auth, &browser, &Method::GET)
+            .await
+            .unwrap();
+        assert_eq!(
+            auth.authenticate_token(&issued.token).await.unwrap().id,
+            first.id
+        );
+        assert!(replay
+            .issue_session(&auth, &browser, &Method::GET)
             .await
             .is_err());
         let foreign = claims(other, subject);

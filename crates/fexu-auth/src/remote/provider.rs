@@ -64,6 +64,25 @@ impl CallbackClaims {
         self.resolve_local_user(auth).await
     }
 
+    pub(super) async fn issue_session(
+        self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+    ) -> Result<crate::service::IssuedSession, AuthError> {
+        let user_id = self.resolve_browser_user(auth, headers, method).await?;
+        let token = crate::cookie::read_cookie(headers, &auth.config.anonymous_cookie_name)
+            .ok_or(AuthError::InvalidCredentials)?;
+        link_store::issue_callback_session(
+            auth,
+            &self.claims,
+            user_id,
+            self.anonymous_session_id,
+            &token,
+        )
+        .await
+    }
+
     // Resolve only the verified issuer and subject; never provision by email.
     pub(super) async fn resolve_local_user(&self, auth: &AuthService) -> Result<Uuid, AuthError> {
         if self.claims.expires_at <= unix_now()? || self.anonymous_session_id.is_nil() {
