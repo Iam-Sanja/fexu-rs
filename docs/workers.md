@@ -35,6 +35,12 @@ If the SQLite file is missing, it is not created. If `_fexu_jobs` is missing, th
 
 Ctrl+C sets a stop flag on Windows and Linux; SIGTERM also does so on Unix. The worker does not claim a new job afterwards and ends the current execution. A poll wait notices the flag within 50ms and does not sit out the full `poll_ms`. A handler is not rolled back in the middle of an external effect. A killed process keeps its lease until `lease_expires_at`; a worker with the registered handler may reclaim that row only within the remaining attempt budget, and `JobContext::is_redelivery` is true. An exhausted expired lease becomes a dead letter instead. The previous token cannot mark the job succeeded.
 
+## Polling evidence
+
+In the development workspace, set [`FEXU_WORKER_HEARTBEAT_DIR`](../manual/how-to/deployment.md#check-worker-polling) to opt in. `Worker::run` requires a registered handler and creates an empty `fexu-worker-<uuid>.live` file after the first completed poll, including an idle poll. Each invocation has its own file. The worker refreshes its modification time at most once every five seconds after all active slots finish. Locked or failed claims do not refresh it. Handler retries and terminal failures can still complete a poll. A configured marker write failure stops the loop with `job.heartbeat` after the active batch finishes.
+
+`prepare`, `run_once`, the web process and `/readyz` do not publish markers. `fexu_jobs::worker_heartbeat_recent()` returns `Ok(None)` when disabled. It accepts a regular empty marker with the expected name and modification time between now and 240 seconds ago. It skips malformed names, symlinks, future timestamps and stale markers. The interval accommodates the maximum 60-second idle sleep and 120-second handler timeout.
+
 ## Lease
 
 The claim is a conditional `UPDATE`. The new line gets `lease_owner`, a new `lease_token` and `lease_expires_at`. Only the update that hits exactly one line owns the job. A second worker will not receive the same line until the lease has expired. Then `attempts` increases.

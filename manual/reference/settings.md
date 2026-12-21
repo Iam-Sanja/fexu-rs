@@ -99,4 +99,6 @@ Do not put secrets in `fexu.toml`, a published Docker image or Git. `fexu doctor
 
 In the development CLI, `FEXU_DEBUG` overrides `server.debug` in the deployment check as it does at runtime. Use `true` or `false`. Set `FEXU_SCHEMA_FILE` to an existing JSON model snapshot for [deployment checks](../how-to/deployment.md#prepare-the-application). Relative paths start at the CLI working directory. Deployment checks never execute `schema_command`.
 
+`FEXU_WORKER_HEARTBEAT_DIR` selects an existing absolute directory for [worker polling checks](../how-to/deployment.md#check-worker-polling). The development worker needs write access. The deployment CLI needs read and directory traversal access. Omit the variable to disable the check.
+
 Read [first-project tutorial](../tutorial/first-project.md) for the generated Rust loader and [deployment](../how-to/deployment.md) for server setup.

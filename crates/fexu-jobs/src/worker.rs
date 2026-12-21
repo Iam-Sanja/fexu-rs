@@ -1,6 +1,7 @@
 //! Worker loop. Does not start a web server or apply migrations.
 
 use crate::error::JobError;
+use crate::heartbeat::Heartbeat;
 use crate::queue::{Finish, Queue};
 use crate::registry::{JobContext, JobRegistry};
 use fexu_db::driver::{ConnectionTrait, DatabaseBackend};
@@ -49,7 +50,15 @@ impl Worker {
     /// SQLite runs one. In-flight handlers finish or reach their timeouts.
     pub async fn run(&self, stop: &AtomicBool) -> Result<(), JobError> {
         self.queue.ready().await?;
+        let mut heartbeat = Heartbeat::configured()?;
+        if heartbeat.is_some() && self.registry.names().is_empty() {
+            return Err(JobError::message(
+                "job.heartbeat",
+                "Worker heartbeat requires a registered handler.",
+            ));
+        }
         while !stop.load(Ordering::SeqCst) {
+            let mut locked = false;
             let mut progressed = false;
             // Join all active slots before returning an error or polling again.
             // Dropping a sibling handler early could abandon an external effect.
@@ -64,6 +73,7 @@ impl Worker {
                     Ok(true) => progressed = true,
                     Ok(false) => {}
                     Err(error) if error.code() == "job.locked" => {
+                        locked = true;
                         tracing::warn!(code = "job.locked", "job claim deferred");
                     }
                     Err(error) => return Err(error),
@@ -71,6 +81,11 @@ impl Worker {
             }
             if self.queue.retain().await.is_err() {
                 tracing::warn!(code = "job.database", "job retention skipped");
+            }
+            if !locked && !stop.load(Ordering::SeqCst) {
+                if let Some(writer) = &mut heartbeat {
+                    writer.record().await?;
+                }
             }
             if stop.load(Ordering::SeqCst) || progressed {
                 continue;

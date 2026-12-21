@@ -64,6 +64,7 @@ fn spawn_worker(root: &Path, url: &str) -> WorkerProcess {
     WorkerProcess(
         Command::new(std::env::current_exe().expect("test executable"))
             .args(["--exact", "worker_child", "--ignored", "--nocapture"])
+            .env("FEXU_WORKER_HEARTBEAT_DIR", root.join("heartbeats"))
             .env("FEXU_TEST_WORKER_ROOT", root)
             .env("FEXU_TEST_WORKER_DATABASE_URL", url)
             .spawn()
@@ -162,9 +163,19 @@ async fn worker_process_recovery_contract(scratch: &Scratch, url: &str) {
     let db = fexu_db::connect(url).await.expect("database");
     apply_migrations(&db).await.expect("migrations");
     let queue = Queue::new(db.clone(), Arc::new(SystemClock), JobPolicy::default());
-    let id = enqueue(&queue).await;
-
+    let heartbeats = scratch.0.join("heartbeats");
+    std::fs::create_dir(&heartbeats).unwrap();
     let mut first = spawn_worker(&scratch.0, url);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let marker = loop {
+        if let Some(entry) = std::fs::read_dir(&heartbeats).unwrap().next() {
+            break entry.unwrap().path();
+        }
+        assert!(first.0.try_wait().unwrap().is_none());
+        assert!(Instant::now() < deadline, "missing idle worker heartbeat");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
+    let id = enqueue(&queue).await;
     wait_for_marker(&mut first, &scratch.0.join(format!("{id}-1"))).await;
     let running = queue.get(id).await.expect("first lease");
     assert_eq!(running.attempts, 1);
@@ -172,10 +183,15 @@ async fn worker_process_recovery_contract(scratch: &Scratch, url: &str) {
     first.0.kill().expect("kill first worker");
     assert!(!first.0.wait().expect("crashed exit").success());
 
+    // A hard kill leaves a marker. Only the replacement can clean up its own.
+    assert!(marker.is_file());
+    std::fs::remove_file(marker).unwrap();
+
     // Start before the lease expires; the next process must recover the same
     // persistent job, not create a new one.
     let mut second = spawn_worker(&scratch.0, url);
     wait_for_marker(&mut second, &scratch.0.join(format!("{id}-2"))).await;
+    assert_eq!(std::fs::read_dir(&heartbeats).unwrap().count(), 1);
     let recovered = queue.get(id).await.expect("second lease");
     assert_eq!(recovered.attempts, 2);
     assert_eq!(recovered.status, JobStatus::Running);
@@ -203,6 +219,7 @@ async fn worker_process_recovery_contract(scratch: &Scratch, url: &str) {
         assert!(Instant::now() < deadline, "worker did not stop");
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
+    std::fs::remove_dir(&heartbeats).expect("SIGTERM removed the worker heartbeat");
     let done = queue.get(id).await.expect("completed recovery");
     assert_eq!(done.status, JobStatus::Succeeded);
     assert_eq!(done.attempts, 2);

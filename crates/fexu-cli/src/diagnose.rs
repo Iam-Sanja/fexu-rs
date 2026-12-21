@@ -240,6 +240,7 @@ pub fn check(strict: bool, deploy: bool) -> ExitCode {
             }
         };
         errors += deploy_findings(debug, &project.host, project.allow_wildcard_bind);
+        errors += deploy_worker(project.jobs_enabled);
     }
     if errors > 0 {
         return ExitCode::from(1);
@@ -582,14 +583,32 @@ pub fn deploy_findings(debug: bool, host: &str, file_wildcard_opt_in: bool) -> i
         (_, None) => {}
     }
     report(
-        "INFO",
-        "deploy.worker The web process does not start a job worker. Supervise fexu worker separately. This check cannot verify that process is running.",
-    );
-    report(
         "OK",
         "deploy.shutdown fexu::serve stops on Ctrl+C and, on Unix, on SIGTERM. /healthz does not touch the database. /readyz runs SELECT 1 and does not migrate.",
     );
     errors
+}
+
+fn deploy_worker(enabled: bool) -> i32 {
+    let (level, message) = match fexu_jobs::worker_heartbeat_recent() {
+        Ok(None) if !enabled => ("INFO", "Jobs are disabled."),
+        Ok(None) => (
+            "INFO",
+            "Supervise fexu worker separately. Polling is unverified without FEXU_WORKER_HEARTBEAT_DIR.",
+        ),
+        _ if !enabled => ("ERROR", "Worker heartbeat configured but jobs are disabled."),
+        Ok(Some(true)) => ("OK", "At least one worker polled within the last 240 seconds."),
+        Ok(Some(false)) => (
+            "ERROR",
+            "No recent worker poll. Check the worker and its shared heartbeat directory.",
+        ),
+        Err(_) => (
+            "ERROR",
+            "Check FEXU_WORKER_HEARTBEAT_DIR. Use an existing readable absolute directory.",
+        ),
+    };
+    report(level, &format!("deploy.worker {message}"));
+    i32::from(level == "ERROR")
 }
 
 fn csrf_secret_shape_ok(value: &str) -> bool {
