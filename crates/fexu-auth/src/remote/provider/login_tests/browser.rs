@@ -231,5 +231,5 @@ async fn oidc_browser_login() {
     assert!(status.success());
     assert_eq!(issuer.exchanges(), exchanges + 1);
     assert_eq!(session_count(&auth, user).await, before + 1);
-    assert!(!crate::RemoteProtocol::Oidc.is_implemented());
+    assert!(crate::RemoteProtocol::Oidc.is_implemented());
 }

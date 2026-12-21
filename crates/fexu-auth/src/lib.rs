@@ -46,7 +46,7 @@ pub use recovery::{
     complete_reset, exchange_token, request_reset, CompleteError, IssuedExchange,
     ResetAcknowledgement,
 };
-pub use remote::RemoteProtocol;
+pub use remote::{oidc_routes, RemoteProtocol};
 pub use routes::{mount, AppState, ClientIp};
 pub use schema::{
     apply_migrations, embedded_migrations, migration_file, migration_status, migrations_dir,

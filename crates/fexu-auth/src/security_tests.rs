@@ -85,7 +85,7 @@ async fn password_login_stays_available_without_totp_on(auth: &AuthService) {
         .await
         .expect("session");
     assert!(issued.cookie.contains("HttpOnly"));
-    assert!(!RemoteProtocol::Oidc.is_implemented());
+    assert!(RemoteProtocol::Oidc.is_implemented());
     assert!(!RemoteProtocol::Passkey.is_implemented());
 }
 
@@ -643,7 +643,7 @@ async fn password_provider_does_not_mint_a_session_or_local_privilege() {
     let users = auth.list_users().await.expect("users");
     assert_eq!(users.len(), 1);
     assert!(!users[0].is_staff && !users[0].is_superuser);
-    assert!(!RemoteProtocol::Oidc.is_implemented());
+    assert!(RemoteProtocol::Oidc.is_implemented());
     assert!(!RemoteProtocol::OAuthAuthorizationCode.is_implemented());
     assert!(!RemoteProtocol::Passkey.is_implemented());
 }
@@ -846,7 +846,7 @@ async fn sessions_mfa_and_disabled_accounts_fail_closed() {
         .await
         .expect("provider");
     assert_eq!(session_count(&auth, created.id).await, before);
-    assert!(!RemoteProtocol::Oidc.is_implemented());
+    assert!(RemoteProtocol::Oidc.is_implemented());
     assert!(!RemoteProtocol::OAuthAuthorizationCode.is_implemented());
     assert!(!RemoteProtocol::Passkey.is_implemented());
 }

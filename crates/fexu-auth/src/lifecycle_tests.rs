@@ -34,7 +34,7 @@ async fn local_lifecycle_keeps_password_login_and_does_not_issue_a_session() {
     assert!(!created.origin.accepts_remote_assertion());
     assert!(!created.user.is_staff);
     assert!(!created.user.is_superuser);
-    assert!(!RemoteProtocol::Oidc.is_implemented());
+    assert!(RemoteProtocol::Oidc.is_implemented());
     assert!(!RemoteProtocol::OAuthAuthorizationCode.is_implemented());
     assert!(!RemoteProtocol::Passkey.is_implemented());
 

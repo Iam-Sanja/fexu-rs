@@ -391,7 +391,7 @@ async fn contract(db: &DatabaseConnection, test_timeout: bool) {
     assert!(captured.contains("capture started"));
     assert!(!captured.contains(&password));
     issuer.assert_redacted(&captured);
-    assert!(!crate::RemoteProtocol::Oidc.is_implemented());
+    assert!(crate::RemoteProtocol::Oidc.is_implemented());
 }
 
 #[tokio::test]
