@@ -205,6 +205,132 @@ fn check_strict_doctor_and_dev_warn_without_writing() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+fn deploy_check(directory: &Path) -> Command {
+    let key = || uuid::Uuid::new_v4().simple().to_string().repeat(2);
+    let mut command = fexu(directory);
+    command
+        .args(["check", "--deploy"])
+        .env_remove("BIND_ADDRESS")
+        .env_remove("FEXU_CHECK_SKIP_CARGO")
+        .env_remove("FEXU_CHECK_SKIP_SCHEMA")
+        .env_remove("FEXU_SCHEMA_FILE")
+        .env("FEXU_ENV", "production")
+        .env("FEXU_DEBUG", "false")
+        .env("FEXU_ALLOWED_ORIGINS", "https://app.example.test")
+        .env("FEXU_TRUST_PROXY", "false")
+        .env("FEXU_COOKIE_SECURE", "true")
+        .env("FEXU_CSRF_SECRET", key())
+        .env("FEXU_MFA_KEY", key());
+    command
+}
+
+#[test]
+fn deploy_does_not_execute_the_project_schema_command() {
+    let directory = root();
+    write_project(&directory);
+    std::fs::write(
+        directory.join("fexu.toml"),
+        "migrations_dir = \"migrations\"\nschema_command = \"echo ran > schema-ran.txt\"\n",
+    )
+    .unwrap();
+    let database = directory.join("missing.sqlite");
+    empty_sqlite(&database);
+    let marker = directory.join("schema-ran.txt");
+    let result = output(&mut deploy_check(&directory));
+    let body = text(&result);
+    assert_eq!(result.status.code(), Some(1), "{body}");
+    assert!(body.contains("migration.pending"), "{body}");
+    assert!(body.contains("[WARN] deploy.schema"), "{body}");
+    assert!(!marker.exists());
+    assert_eq!(std::fs::metadata(&database).unwrap().len(), 0);
+
+    // Control: the ordinary check still invokes the same configured command.
+    let ordinary = output(
+        fexu(&directory)
+            .env_remove("FEXU_SCHEMA_FILE")
+            .env_remove("FEXU_CHECK_SKIP_SCHEMA")
+            .env("FEXU_CHECK_SKIP_CARGO", "1")
+            .arg("check"),
+    );
+    assert!(!ordinary.status.success());
+    assert!(marker.is_file());
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn deploy_checks_a_generated_project_without_cargo_or_writes() {
+    let parent = root();
+    let created = output(fexu(&parent).args(["new", "project", "Probe"]));
+    assert!(created.status.success(), "{}", text(&created));
+    let project = parent.join("Probe");
+    let database = project.join("missing.sqlite");
+    let snapshot = project.join("schema.json");
+    std::fs::write(
+        &snapshot,
+        r#"{"format_version":1,"tables":[{"name":"products","columns":[{"name":"id","type":"i64","primary_key":true,"nullable":false}]}]}"#,
+    )
+    .unwrap();
+    let made = output(
+        fexu(&project)
+            .args(["migrate", "make", "initial", "--schema-file"])
+            .arg(&snapshot),
+    );
+    assert!(made.status.success(), "{}", text(&made));
+    let up = output(fexu(&project).args(["migrate", "up"]));
+    assert!(up.status.success(), "{}", text(&up));
+    let before = std::fs::read(&database).unwrap();
+
+    // The generated manifest enables debug and configures a Cargo schema command.
+    // FEXU_DEBUG=false must take precedence, even on a host without a toolchain.
+    let check = || {
+        let mut command = deploy_check(&project);
+        command.env("PATH", &project);
+        command
+    };
+    let loose = output(&mut check());
+    assert!(loose.status.success(), "{}", text(&loose));
+    assert!(text(&loose).contains("[WARN] deploy.schema"));
+    assert!(text(&loose).contains("[INFO] deploy.build"));
+    let strict = output(check().arg("--strict"));
+    assert_eq!(strict.status.code(), Some(2), "{}", text(&strict));
+
+    let loaded = output(check().env("FEXU_SCHEMA_FILE", &snapshot).arg("--strict"));
+    assert!(loaded.status.success(), "{}", text(&loaded));
+    assert!(text(&loaded).contains("deploy.schema Loaded"));
+    assert!(!text(&loaded).contains("Running cargo check"));
+
+    std::fs::write(&snapshot, r#"{"format_version":1,"tables":[]}"#).unwrap();
+    let drift = output(check().env("FEXU_SCHEMA_FILE", &snapshot).arg("--strict"));
+    assert_eq!(drift.status.code(), Some(2), "{}", text(&drift));
+    assert!(text(&drift).contains("migration.schema_conflict"));
+    assert_eq!(std::fs::read(&database).unwrap(), before);
+    assert!(!project.join("Cargo.lock").exists());
+    assert!(!project.join("target").exists());
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
+#[test]
+fn deploy_rejects_bad_snapshots_without_showing_contents_or_paths() {
+    let directory = root();
+    write_project(&directory);
+    empty_sqlite(&directory.join("missing.sqlite"));
+    let snapshot = directory.join("private-snapshot.json");
+    for expected in ["Cannot read", "Invalid"] {
+        let result = output(
+            deploy_check(&directory)
+                .env("FEXU_SCHEMA_FILE", &snapshot)
+                .env("FEXU_CHECK_SKIP_SCHEMA", "1"),
+        );
+        let body = text(&result);
+        assert_eq!(result.status.code(), Some(1), "{body}");
+        assert!(body.contains(&format!("{expected} FEXU_SCHEMA_FILE")));
+        assert!(!body.contains("private-snapshot"));
+        assert!(!body.contains("private-value"));
+        std::fs::write(&snapshot, r#"{"format_version":"private-value"}"#).unwrap();
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
 #[test]
 fn upgrade_check_dry_run_and_yes_keep_unknown_files() {
     let directory = root();

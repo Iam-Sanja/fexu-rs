@@ -232,20 +232,33 @@ pub fn check(strict: bool, deploy: bool) -> ExitCode {
     let warnings = counts.warnings + project_counts.warnings;
     let mut errors = counts.errors + project_counts.errors;
     if deploy {
-        let deploy_errors =
-            deploy_findings(project.debug, &project.host, project.allow_wildcard_bind);
-        errors += deploy_errors;
+        let debug = match project.resolved_debug() {
+            Ok(value) => value,
+            Err(error) => {
+                report("ERROR", &format!("deploy.debug {}", error.0));
+                return ExitCode::from(1);
+            }
+        };
+        errors += deploy_findings(debug, &project.host, project.allow_wildcard_bind);
     }
     if errors > 0 {
         return ExitCode::from(1);
     }
+    let result = if strict && warnings > 0 {
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    };
+    if deploy {
+        report(
+            "INFO",
+            "deploy.build Cargo was not run. Verify compilation separately with fexu check.",
+        );
+        return result;
+    }
     if std::env::var("FEXU_CHECK_SKIP_CARGO").ok().as_deref() == Some("1") {
         println!("cargo check was skipped for this test run.");
-        return if strict && warnings > 0 {
-            ExitCode::from(2)
-        } else {
-            ExitCode::SUCCESS
-        };
+        return result;
     }
     println!("Running cargo check. No migrations are applied.");
     let status = Command::new("cargo")
@@ -253,13 +266,7 @@ pub fn check(strict: bool, deploy: bool) -> ExitCode {
         .current_dir(&project.root)
         .status();
     match status {
-        Ok(status) if status.success() => {
-            if strict && warnings > 0 {
-                ExitCode::from(2)
-            } else {
-                ExitCode::SUCCESS
-            }
-        }
+        Ok(status) if status.success() => result,
         Ok(_) => ExitCode::from(1),
         Err(error) => {
             eprintln!("Could not start cargo check: {error}");
@@ -403,7 +410,7 @@ pub fn configured_proxy_peers(value: &str) -> usize {
 /// Read-only deployment findings. Secret values and peer addresses are not printed.
 pub fn deploy_findings(debug: bool, host: &str, file_wildcard_opt_in: bool) -> i32 {
     let mut errors = 0;
-    if debug || std::env::var("FEXU_DEBUG").ok().as_deref() == Some("true") {
+    if debug {
         errors += 1;
         report(
             "ERROR",
@@ -696,7 +703,12 @@ fn migration_lines(project: &ProjectConfig, compare_schema: bool, deploy: bool) 
         }
     };
     let schema = if compare_schema {
-        match load_check_schema(project) {
+        let loaded = if deploy {
+            load_deploy_schema()
+        } else {
+            load_check_schema(project)
+        };
+        match loaded {
             Ok(schema) => schema,
             Err(error) => {
                 report("ERROR", &format!("migration.schema_conflict {error}"));
@@ -709,7 +721,20 @@ fn migration_lines(project: &ProjectConfig, compare_schema: bool, deploy: bool) 
     } else {
         None
     };
-    if compare_schema && schema.is_none() {
+    let skipped_command = deploy && schema.is_none() && project.schema_command.is_some();
+    if skipped_command {
+        report(
+            "WARN",
+            "deploy.schema Model comparison skipped. Supply FEXU_SCHEMA_FILE. Deployment checks never run schema_command.",
+        );
+    } else if deploy && schema.is_none() {
+        report(
+            "INFO",
+            "deploy.schema No model snapshot supplied. Only migration status is checked.",
+        );
+    } else if deploy {
+        report("INFO", "deploy.schema Loaded the FEXU_SCHEMA_FILE snapshot.");
+    } else if compare_schema && schema.is_none() {
         report(
             "OK",
             "migration.schema The model schema was not loaded. fexu migrate status compares it when schema_command or FEXU_SCHEMA_FILE is set.",
@@ -756,7 +781,7 @@ fn migration_lines(project: &ProjectConfig, compare_schema: bool, deploy: bool) 
     match inspected {
         Ok(report_value) => {
             let mut errors = 0;
-            let mut warnings = 0;
+            let mut warnings = i32::from(skipped_command);
             for (scope, status, optional) in [
                 ("auth", &report_value.auth, false),
                 ("jobs", &report_value.jobs, false),
@@ -896,6 +921,19 @@ fn jobs_pending(url: &str) -> Result<bool, String> {
             .map_err(|error| format!("{} {}", error.code(), error.detail()))?;
         Ok(!current)
     })
+}
+
+// Deployment must never launch application code, even when the project defines
+// a schema command. Do not include paths or snapshot contents in diagnostics.
+fn load_deploy_schema() -> Result<Option<SchemaSnapshot>, String> {
+    let Some(path) = std::env::var_os("FEXU_SCHEMA_FILE") else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(path)
+        .map_err(|_| "Cannot read FEXU_SCHEMA_FILE snapshot.".to_owned())?;
+    SchemaSnapshot::from_json(&text)
+        .map(Some)
+        .map_err(|_| "Invalid FEXU_SCHEMA_FILE snapshot.".to_owned())
 }
 
 fn load_check_schema(project: &ProjectConfig) -> Result<Option<SchemaSnapshot>, String> {
