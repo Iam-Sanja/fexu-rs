@@ -187,7 +187,9 @@ async fn oidc_browser_login() {
         .await
         .unwrap();
     let mut owner = Owner::login(&auth, &password).await;
-    owner.headers.insert(header::ORIGIN, origin.parse().unwrap());
+    owner
+        .headers
+        .insert(header::ORIGIN, origin.parse().unwrap());
     let issuer = Issuer::new();
     let provider = issuer
         .run(Provider::discover(config(ISSUER)))
