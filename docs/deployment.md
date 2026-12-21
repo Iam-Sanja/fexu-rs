@@ -44,6 +44,10 @@ The same registered application then speaks PostgreSQL. The handlers remain unch
 
 The [disposable Compose test](../deploy/README.md#worker-outage-drill) runs the worker and deployment CLI against the same PostgreSQL queue. It checks that web readiness stays healthy as evidence from a killed worker expires, then verifies a pending job completes after the worker is recreated. The isolated test has no external mail transport. Follow the [operator procedure](../manual/how-to/deployment.md#rehearse-worker-recovery) with the actual supervisor before rollout.
 
+## Database and media restore
+
+Container recreation checks persistence on the existing volume. The [Compose restore drill](../deploy/README.md#database-and-media-restore) starts the app against a new database and a separate volume. It verifies a private upload over HTTPS before and after the restore. For deployments with a storage ledger, also follow the [offline media recovery checks](../manual/topics/storage.md#offline-backup-and-restore-of-local-media) for quotas, cleanup state and retired IDs.
+
 ## Production architecture (not a production deployment)
 
 `deploy/` is a local example: multi-stage image, non-root user, Caddy on `127.0.0.1:8443`, `/readyz`, graceful shutdown and a separate migration step. The isolated Compose HTTPS and restore checks passed on PR #264. It is not a production deployment. Still required before calling a host production:
