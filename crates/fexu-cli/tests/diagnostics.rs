@@ -291,6 +291,9 @@ fn deploy_checks_a_generated_project_without_cargo_or_writes() {
     assert!(loose.status.success(), "{}", text(&loose));
     assert!(text(&loose).contains("[WARN] deploy.schema"));
     assert!(text(&loose).contains("[INFO] deploy.build"));
+    let debug = output(check().env("FEXU_DEBUG", "true"));
+    assert_eq!(debug.status.code(), Some(1), "{}", text(&debug));
+    assert!(text(&debug).contains("[ERROR] deploy.debug"));
     let strict = output(check().arg("--strict"));
     assert_eq!(strict.status.code(), Some(2), "{}", text(&strict));
 

@@ -733,7 +733,10 @@ fn migration_lines(project: &ProjectConfig, compare_schema: bool, deploy: bool) 
             "deploy.schema No model snapshot supplied. Only migration status is checked.",
         );
     } else if deploy {
-        report("INFO", "deploy.schema Loaded the FEXU_SCHEMA_FILE snapshot.");
+        report(
+            "INFO",
+            "deploy.schema Loaded the FEXU_SCHEMA_FILE snapshot.",
+        );
     } else if compare_schema && schema.is_none() {
         report(
             "OK",
