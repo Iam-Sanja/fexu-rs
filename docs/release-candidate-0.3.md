@@ -32,7 +32,8 @@ The fullstack 0.2.0 jobs include a local-media upgrade fixture on both databases
 
 ## Production foundations
 
-- [ ] #94 requires readiness, graceful shutdown, redacted logging, least privilege and isolated recovery drills. [#264](https://github.com/Iam-Sanja/fexu-rs/pull/264) exercised Compose HTTPS, the runtime role, a database outage, SIGTERM, volume and session persistence and PostgreSQL restore. Worker outage, media restore, checkout recovery and live LAN/proxy acceptance remain open.
+- [ ] #94 requires readiness, graceful shutdown, redacted logging, least privilege and isolated recovery drills. [#264](https://github.com/Iam-Sanja/fexu-rs/pull/264) exercised Compose HTTPS, the runtime role, a database outage, SIGTERM, volume and session persistence and PostgreSQL restore. Staging supervisor acceptance, media restore, checkout recovery and live LAN/proxy acceptance remain open.
+  - Run the [Compose worker outage drill](deployment.md#worker-outage-drill) on the candidate. Confirm the deployment check detects stale polling while web readiness stays healthy, and that the replacement drains the waiting job.
   - In isolated staging, [check worker polling](../manual/how-to/deployment.md#check-worker-polling) with a dedicated runtime directory. Verify the last worker's clean stop, stale evidence after a hard stop, exit code 1 and recovery after restart. Check actual queued work separately.
   - Run [deployment diagnostics](cli-doctor.md#deployment-mode) on the candidate with a prebuilt schema and no Cargo on the runtime path. Check that the project and database stay unchanged.
   - Verify the missing comparison warning, strict exit code 2 and failure on an unreadable snapshot. Verify that debug overrides agree with the application.

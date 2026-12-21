@@ -34,6 +34,19 @@ origins, and they do not weaken the CSRF check.
 
 The deployment CI scripts exercise a randomly named disposable Compose project, trusted local TLS, runtime role permissions, database outage, graceful app exit and session/volume persistence, plus a separate actual PostgreSQL dump/restore drill. Their results must be checked before claiming acceptance. These are HTTP client tests, not a live NPM or LAN browser test.
 
+## Worker outage drill
+
+Run `bash scripts/test-deployment-compose.sh` from the repository root on a disposable Linux host with Docker Compose v2.23.1 or later, Bash, Python 3, curl and port 8443 free. The script builds the image and creates a randomly named project. Its exit trap removes the test containers, volumes and image tag.
+
+The script adds [a CI-only overlay](compose.worker-test.yaml). The ordinary stack does not start a worker. Both test processes use the non-root runtime image, the limited PostgreSQL role and a private volume. Only the worker gets a writable mount. It runs in test mode with an in-memory mail backend. The check runs with production settings.
+
+1. Verify a fresh poll, kill the worker and confirm the last poll still counts.
+2. Insert a synthetic notice into the disposable queue and leave it pending throughout the real four-minute expiry window.
+3. Require exit code 1 and a single `deploy.worker` error while the HTTPS readiness endpoint still responds successfully.
+4. Recreate the worker, require a fresh poll and verify the same row reaches `succeeded` in one attempt. After SIGTERM, require a clean exit and an immediate failure of the worker check.
+
+The fixture bypasses normal enqueueing to isolate recovery. It never contacts SMTP. Separately test the target supervisor and volume permissions in isolated staging.
+
 ## Direct local HTTP
 
 ```text

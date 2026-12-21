@@ -1,0 +1,55 @@
+# CI only. Loaded by scripts/test-deployment-compose.sh for its disposable project.
+x-runtime: &runtime
+  image: ${FEXU_DRILL_IMAGE:?use the isolated Compose test script}
+  pull_policy: never
+  networks: [internal]
+  healthcheck:
+    disable: true
+  configs:
+    - source: worker_project
+      target: /home/fexu/fexu.toml
+
+x-pool: &pool
+  DATABASE_URL: postgres://fexu_app:${FEXU_APP_PASSWORD:?set a test password}@db:5432/fexu_test_deploy
+  FEXU_WORKER_HEARTBEAT_DIR: /home/fexu/worker-heartbeats
+
+services:
+  app:
+    image: ${FEXU_DRILL_IMAGE:?use the isolated Compose test script}
+    pull_policy: never
+
+  worker:
+    # Run only when the test script explicitly starts this service.
+    <<: *runtime
+    command: ["fexu", "worker", "--poll-ms", "250"]
+    environment:
+      <<: *pool
+      FEXU_ENV: test
+      FEXU_MAIL_BACKEND: memory
+      FEXU_MAIL_FROM: fixture@example.test
+      FEXU_PUBLIC_ORIGIN: https://localhost:8443
+    volumes:
+      - worker_polls:/home/fexu/worker-heartbeats
+
+  worker-check:
+    <<: *runtime
+    command: ["fexu", "check", "--deploy"]
+    environment:
+      <<: *pool
+      FEXU_ENV: production
+      FEXU_COOKIE_SECURE: "1"
+      FEXU_CSRF_SECRET: ${FEXU_CSRF_SECRET:?set a test key}
+      FEXU_MFA_KEY: ${FEXU_MFA_KEY:?set a separate test key}
+      FEXU_ALLOWED_ORIGINS: https://localhost:8443
+    volumes:
+      - worker_polls:/home/fexu/worker-heartbeats:ro
+
+configs:
+  worker_project:
+    content: |
+      migrations_dir = "migrations"
+      [server]
+      debug = false
+
+volumes:
+  worker_polls:

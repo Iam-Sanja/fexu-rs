@@ -47,6 +47,17 @@ Look for `[OK] deploy.worker`. This means at least one worker in that pool compl
 
 A graceful stop normally removes the worker's marker. After a crash the last poll can still count for four minutes. Clean up abandoned markers with the pool stopped. Keep monitoring queue age, failed jobs and individual processes. One recent poll cannot establish delivery or coverage of every handler.
 
+### Rehearse worker recovery
+
+Use a disposable staging pool and a harmless job with a known handler. Disable automatic restart for the outage window, then restore the supervisor policy before ending the exercise. Keep the web server and database running.
+
+1. Confirm `[OK] deploy.worker` and record the queue depth. Stop the last worker abruptly and submit the test job. Record its ID.
+2. Wait more than 240 seconds. Require `[ERROR] deploy.worker` and exit code 1 from the same check. Confirm `/readyz` is healthy and the job is pending with zero attempts.
+3. Restart the pool through its supervisor. Verify a fresh poll and inspect the same job with `fexu jobs inspect <id>`. Confirm it succeeded and check that the backlog drains.
+4. Stop the worker gracefully. Its marker should disappear immediately. Restore normal supervision, verify polling again and retain the commit, timings and redacted results.
+
+The [Docker test](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#worker-outage-drill) exercises the timeout and queue recovery with an in-memory notification. Repeat the rehearsal with the mount permissions and restart policy you plan to use.
+
 ## Deployment checklist
 
 - Provide `DATABASE_URL` through a protected secret rather than a committed file.

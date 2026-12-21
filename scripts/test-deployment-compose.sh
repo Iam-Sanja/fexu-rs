@@ -5,7 +5,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 chmod 700 "$work"
 project="fexu-smoke-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
-compose=(docker compose --project-name "$project" --file "$root/deploy/compose.yaml")
+export FEXU_DRILL_IMAGE="$project-app"
+compose=(docker compose --project-name "$project" --file "$root/deploy/compose.yaml"
+  --file "$root/deploy/compose.worker-test.yaml")
 export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 export FEXU_APP_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 export FEXU_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
@@ -16,9 +18,14 @@ cleanup() {
   local status=$?
   if [[ "$status" -ne 0 ]]; then
     "${compose[@]}" ps || true
-    "${compose[@]}" logs --tail=60 app proxy || true
+    "${compose[@]}" logs --tail=60 app proxy worker || true
+    if [[ -f "$work/check.log" ]]; then
+      # Show only diagnostic codes, never connection strings or configuration.
+      awk '/^\[(ERROR|OK|WARN)\] / {print $1, $2}' "$work/check.log" >&2
+    fi
   fi
   "${compose[@]}" down --volumes --remove-orphans || true
+  docker image rm "$FEXU_DRILL_IMAGE" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -153,4 +160,87 @@ done
 curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 "$base/readyz"
 "${compose[@]}" exec -T app sh -c 'test "$(cat /home/fexu/media/.deployment-probe)" = fixture'
 python3 "$root/scripts/v012_fullstack_upgrade_runner.py" session-check -- "$base" "$(cat "$work/session")" deploy-admin@example.test
+
+# The worker and diagnostic containers share only the private poll volume and
+# the per-run database. No external SMTP transport or production jobs are used.
+worker_sql() {
+  "${compose[@]}" exec -T -e PGPASSWORD="$FEXU_APP_PASSWORD" db \
+    psql -X -qAt -h 127.0.0.1 -U fexu_app -d fexu_test_deploy -v ON_ERROR_STOP=1 "$@"
+}
+check_poll() {
+  local expected=$1 result=0
+  "${compose[@]}" run --rm --no-deps -T worker-check >"$work/check.log" 2>&1 || result=$?
+  if [[ "$expected" == recent ]]; then
+    [[ "$result" == 0 ]] && grep -Fq '[OK] deploy.worker ' "$work/check.log"
+  else
+    [[ "$result" == 1 ]] &&
+      grep -Fq '[ERROR] deploy.worker No recent worker poll.' "$work/check.log" &&
+      [[ "$(grep -c '^\[ERROR\]' "$work/check.log")" == 1 ]]
+  fi
+}
+start_worker() {
+  "${compose[@]}" up -d --no-deps --force-recreate worker
+  for _ in $(seq 1 15); do
+    if check_poll recent; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "worker did not produce fresh polling evidence" >&2
+  return 1
+}
+
+start_worker
+"${compose[@]}" exec -T worker sh -ec 'test "$(id -u)" -ne 0 && test -w "$FEXU_WORKER_HEARTBEAT_DIR"'
+"${compose[@]}" run --rm --no-deps -T worker-check sh -ec \
+  'test "$(id -u)" -ne 0 && test -r "$FEXU_WORKER_HEARTBEAT_DIR" && test ! -w "$FEXU_WORKER_HEARTBEAT_DIR"'
+worker_id="$("${compose[@]}" ps -q worker)"
+"${compose[@]}" kill -s SIGKILL worker
+test "$(docker wait "$worker_id")" = 137
+# A hard stop leaves a marker. Verify the four-minute window on a real clock.
+check_poll recent
+job_id="$(worker_sql <<'SQL'
+INSERT INTO _fexu_jobs
+  (id, handler, payload_version, payload, status, created_at, available_at, attempts, max_attempts)
+VALUES
+  (gen_random_uuid(), 'fexu_mail_notice', 1,
+   '{"kind":"security_notice","to":"probe@example.test","locale":"en","summary":"Recovery probe"}',
+   'pending', extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint, 0, 3)
+RETURNING id;
+SQL
+)"
+[[ "$job_id" =~ ^[0-9a-f-]{36}$ ]]
+job_state() {
+  worker_sql -v probe_id="$job_id" <<'SQL'
+SELECT status, attempts FROM _fexu_jobs WHERE id = :'probe_id';
+SQL
+}
+test "$(job_state)" = 'pending|0'
+echo "Waiting for the crashed worker's 240-second marker to expire"
+sleep 241
+check_poll expired
+test "$(job_state)" = 'pending|0'
+curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 "$base/readyz"
+echo "PASS: stale worker poll fails deployment while web readiness stays healthy"
+
+start_worker
+for _ in $(seq 1 30); do
+  if [[ "$(job_state)" == 'succeeded|1' ]]; then
+    break
+  fi
+  sleep 1
+done
+test "$(job_state)" = 'succeeded|1'
+replacement_id="$("${compose[@]}" ps -q worker)"
+test "$replacement_id" != "$worker_id"
+"${compose[@]}" stop -t 30 worker
+test "$(docker inspect "$replacement_id" --format '{{.State.ExitCode}}')" = 0
+check_poll expired
+# Only the first worker's stale marker should remain.
+"${compose[@]}" run --rm --no-deps -T worker-check sh -ec '
+  set -- "$FEXU_WORKER_HEARTBEAT_DIR"/fexu-worker-*.live
+  test "$#" -eq 1 && test -f "$1"
+'
+echo "PASS: replacement worker drained the pending notice in one attempt and cleared its marker on SIGTERM"
+
 echo "PASS: disposable Compose TLS, runtime role, database outage, graceful exit and volume/session persistence"
