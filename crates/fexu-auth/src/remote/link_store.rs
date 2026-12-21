@@ -593,7 +593,7 @@ pub(crate) async fn http_list(
     private_response(response)
 }
 
-fn escape_html(value: &str) -> String {
+pub(super) fn escape_html(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")

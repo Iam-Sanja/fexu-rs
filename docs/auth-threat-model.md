@@ -19,11 +19,15 @@ This page records attacks the current code is built to resist, and the protocols
 | Reauthentication replay | The proof is bound to the user and the session, lasts at most 300 seconds, and is accepted once in the process |
 | Privilege through staff | `authorize` still requires the permission code or a stored superuser flag |
 
-## Out of scope until a real implementation exists
+## Opt-in OpenID Connect
 
-OIDC, OAuth authorization-code and passkeys are not implemented. Trusting an email claim, an unverified `id_token`, or a client-supplied user id would be an account takeover. `RemoteProtocol::is_implemented` stays false so callers cannot treat a stub as success.
+Every linked account trusts the configured issuer to authenticate its subject. Compromise of that issuer can affect linked administrators. Keep local MFA enabled. The [OIDC contract](auth-oidc-contract.md) requires verified signatures and claims, single-use state, PKCE S256, nonce, a live browser and an active local account. Email equality and provider role claims grant no access.
 
-The required authorization-code flow, the refusal to link on email equality, and the mock test matrix are specified in [auth-oidc-contract.md](auth-oidc-contract.md). That document adds no provider and no route. A future passkey integration would need a WebAuthn challenge bound to the session, origin and rpId, and stored public keys. That design is not code in this crate.
+Only merge [the optional routes](auth-providers.md#enable-oidc) at a dedicated HTTPS origin. Pin the public host at the proxy, prevent direct backend access and reject untrusted forwarded headers. Omit callback queries, Location values, request bodies and cookies from access logs and traces. Keep the application free of untrusted scripts. The browser may retain callback URLs in history even with no-store. Never paste them into support requests.
+
+Linking uses a separate authenticated transaction, an opaque candidate handle, explicit confirmation and fresh local credentials. A local logout revokes the Fexu session. Provider logout does not revoke it. Removing a link prevents new logins through it. Revoke existing sessions separately if compromise is suspected.
+
+Generic OAuth login, passkeys and a shared replay cache remain outside this release scope.
 
 ## Residual risk
 

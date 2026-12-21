@@ -2,13 +2,11 @@
 
 [Overview](index.md) · Current providers: [auth-providers.md](auth-providers.md) · Threat model: [auth-threat-model.md](auth-threat-model.md)
 
-This document is the binding design for a future OpenID Connect authorization-code login. Private protocol components are under development; this is not a complete login implementation. `RemoteProtocol::Oidc`, `RemoteProtocol::OAuthAuthorizationCode` and `RemoteProtocol::Passkey` stay `is_implemented() == false`. No route accepts an ID token, an authorization code, or a provider subject. No type in `fexu-auth` performs remote login.
-
-The contract describes the local password, MFA, session and cookie behavior already on `main`. That includes `provision_local`, `suspend_local`, `restore_local`, `revoke_local_sessions`, transactional deactivation, single-use reauthentication proofs, and application cookie namespaces. A later implementation must meet the rules below. This document does not change `IdentityProvider`, cookies, CSRF, admin routes, migrations, the OpenAPI document, or SQLx. Future HTTP failures stay on the existing `problem_json` contract. This design adds no security scheme and no route.
+The unpublished workspace supports explicit [OIDC browser registration](auth-providers.md#enable-oidc) alongside password authentication. The application supplies a trusted issuer and public client ID at startup. The callback accepts an authorization response bound to a stored transaction. It never accepts a caller's ID token, local user ID or subject as proof of identity.
 
 ## Already implemented
 
-These controls exist for local password accounts and stay the only login path:
+The following local controls continue to apply.
 
 | Boundary | Current code |
 |---|---|
@@ -20,15 +18,13 @@ These controls exist for local password accounts and stay the only login path:
 
 `PasswordProvider` does not insert a session and does not create a user. A local contract test locks that boundary.
 
-## Not implemented
+## Protocol boundary
 
-OIDC, OAuth authorization-code, and passkeys are specified here only as future work. A later change must not report success, must not add a provider that returns `VerifiedIdentity` from an unverified token, and must not flip `RemoteProtocol::is_implemented` until the mock tests in this document pass.
-
-`IdentityProvider::verify(email, secret)` is the password shape. OIDC must not be added as another implementation of that method. An authorization code is not a password, and an email claim is not the account key. The future protocol gets its own types, listed below, in a later pull request.
+`IdentityProvider::verify(email, secret)` remains the password interface. OIDC has its own router and transaction types. Generic OAuth authorization-code login, confidential clients, passkeys and provider-initiated logout remain outside this implementation.
 
 ## Five boundaries
 
-A future login crosses five separate steps. Collapsing any two of them is an account takeover or a privilege escalation.
+OIDC login crosses five separate boundaries.
 
 1. **External identity.** The pair `(issuer, subject)`. `issuer` is the configured issuer URL. `subject` is the `sub` claim. The pair is stable for that provider. It is not an email address, not a display name, and not a local user id.
 2. **Local account.** The existing `_fexu_users` row: id, normalized email, password hash, `is_active`, `is_staff`, `is_superuser`. Only local administration changes staff, superuser, and roles.
@@ -36,29 +32,13 @@ A future login crosses five separate steps. Collapsing any two of them is an acc
 4. **Session issuance.** The existing session insert: new session id, new token, privileges copied from the local user row at authentication time. The provider does not receive a session cookie and does not choose the session id. The cookie name is the configured name for that application.
 5. **Local roles and object permissions.** `assign_role`, `grant_permission`, and object policies. Provider claims named `groups`, `roles`, `admin`, or `staff` are ignored.
 
-An external provider must not set `is_staff` or `is_superuser`, must not call `assign_role` or `grant_permission`, and must not write those columns. A compromised or malicious identity provider then yields an ordinary local user, or no user, never an administrator.
+An external provider must never modify staff, superuser or permission data. Treat each configured issuer as trusted for every linked identity, including any privileged account. A compromised issuer could impersonate the external identity. Keep local MFA enabled.
 
-## Proposed types
-
-These shapes are normative for the implementation issue. They are intentionally absent from the crate so a stub cannot be called.
-
-```text
-ExternalIdentity { issuer, subject }
-LocalAccountId  = existing user id
-AccountLink     { local_user_id, issuer, subject }
-LinkDecision    = Linked(LocalAccountId)
-                | Unlinked
-                | Refused
-SessionIssuer   = existing issue_login_session, after Linked and is_active
-```
-
-`ExternalIdentity` does not contain privileges. `AccountLink` does not contain an email. `LinkDecision::Linked` names a local user and nothing else. Session issuance stays the existing function and still loads staff, superuser, and roles from the database.
-
-Lookup key for a link: exactly `(issuer, subject)`. Email is not an index that selects a user during login.
+Only the exact pair `(issuer, subject)` selects a link. The application receives a local session only after account, browser and factor checks.
 
 ## Authorization-code flow with PKCE
 
-The resource server is Fexu. The browser is the user agent. The identity provider is configured per deployment, not taken from the request. Production accepts only `https` issuers. A loopback issuer is allowed only in the test configuration and must be rejected when `Environment::Production` is set.
+Fexu is the relying party. The deployment pins the issuer. Provider traffic uses HTTPS with checked endpoints and addresses. Only the test harness substitutes local transport.
 
 No log line, tracing field, or error string may contain an authorization code, refresh token, access token, ID token, client secret, PKCE verifier, session token, nonce, or email address. Failures log a stable error class and the configured provider name.
 
@@ -77,7 +57,7 @@ If storage of the transaction fails, Fexu redirects nowhere and creates no sessi
 1. The identity provider redirects the browser to the configured redirect URI with `code` and `state`, or with an error. An error, a missing code, or a missing state stops the flow. No session is issued.
 2. Fexu loads the stored transaction by the state hash. Unknown, expired, or already consumed state is a failure. The anonymous session id on the callback must be the one stored at the start. A copied callback in another browser fails.
 3. State is consumed before the token request, in a conditional atomic deletion that succeeds for one caller. A second concurrent callback sees the consumed row and fails.
-4. Fexu sends the code, the configured redirect URI, and the stored verifier to the token endpoint. The client secret, when the provider is confidential, stays in server configuration and is not logged. A PKCE mismatch, including a verifier that does not match the stored challenge, is a failure.
+4. Fexu sends the code, client ID, exact redirect URI and stored verifier to the token endpoint. A PKCE mismatch fails the exchange.
 5. The token response is not trusted as a session. Fexu validates the ID token and then discards the access token and the refresh token. They are not written into the session cookie or the session row.
 
 ### ID token
@@ -91,8 +71,8 @@ Validation order is fixed. A later check must not run if an earlier check fails.
 5. `aud` must contain the configured client id. When several audiences are present, `azp` must equal that client id. A token for another client is rejected.
 6. `exp` is required and must be in the future, allowing at most 60 seconds of clock skew. `iat` is required and must not be more than 60 seconds in the future. `nbf`, when present, is enforced with the same skew. Larger skew is a failure, not a configuration the request can choose.
 7. `nonce` must match the stored nonce hash. A missing nonce is a failure.
-8. `sub` must be present and non-empty. Only then does Fexu form `ExternalIdentity`.
-9. When `jti` is present, a repeat of that `jti` until `exp` is a failure. The authorization code remains single-use even when `jti` is absent.
+8. Require a non-empty `sub` before resolving the verified identity.
+9. Single-use state, PKCE and nonce protect this flow. The optional `jti` claim is parsed. A distributed replay cache remains tracked in #175.
 
 ### After a valid token
 
@@ -157,18 +137,21 @@ Every row below must be executable against a local mock identity provider. The m
 | Provider outage | Discovery, JWKS, or token-endpoint failure issues no session and writes no link. | Yes |
 | Log redaction | Captured logs contain none of the token, code, verifier, secret, nonce, or email. | Yes |
 
-The mock must be able to mint a correctly signed token, a token with one field altered, an expired token, and a second key for rotation. Tests supply those tokens directly to the validator once it exists. They do not call a public identity provider.
+The in-process issuer signs test tokens and can rotate keys. No public identity provider participates in these tests.
 
-## Follow-up work
+## Delivery status
 
-Implementation is split so none of it can be described as done by this document:
+The following three requirements are complete in #445 and #446.
 
 1. #172 — authorization code, PKCE, state, nonce, token validation, JWKS, and session issuance for an already linked active user.
 2. #173 — link storage and the linking rules, including the email-takeover refusal.
 3. #174 — the local mock and, separately, browser tests of the redirect and the existing CSRF check.
-4. #175 — optional cross-process rate limiting and `jti` replay storage. Single-use state and single-use authorization codes are required in the database before this item. Process-local login limits remain the current residual until that item lands.
 
-Passkeys stay unimplemented and are not part of these four items. Back-channel logout is not part of item 1.
+Optional cross-process rate limiting and `jti` replay storage remain under #175 for v0.4.0. See the [threat model](auth-threat-model.md) for residual risks.
+
+## Implementation history
+
+The following entries describe individual development steps at the time of each change. For current activation and routes, see [Enable OIDC](auth-providers.md#enable-oidc).
 
 OIDC development starts with private PKCE S256 verifier primitives (#172): 32 bytes of OS entropy, unpadded base64url, strict RFC 7636 length/alphabet and SHA-256 challenge, redacted Debug, RFC known-answer and invalid-input tests. No authorization transaction, provider HTTP, token validation, account link, session or route is implemented by this slice. RemoteProtocol::is_implemented remains false; #172–#174 stay open. PR #385 passed all 14 CI jobs.
 
@@ -268,7 +251,7 @@ HTML unlink HTTP acceptance (PR #439 merged after successful CI): shared SQLite/
 
 Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
-### Pending OIDC login
+## Pending OIDC login
 
 [PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) keeps the browser anonymous when a verified callback resolves a linked account with confirmed TOTP. The challenge expires at the earlier of the verified claims deadline and five minutes.
 
@@ -288,11 +271,13 @@ The signed provider tests pass the callback parameters directly to the private p
 
 ### Browser acceptance
 
-The Browser CI job runs `oidc_browser_login` separately from the signed database tests. A test-only Axum router serves the application and issuer through a loopback HTTPS proxy. Chromium maps two reserved names to that proxy and trusts a fresh certificate by its public key for this process only. The server-side discovery, key and token requests use the in-memory issuer.
+The Browser CI job runs `oidc_browser_login` separately from the signed database tests. The application mounts `oidc_routes` and the example pages. Chromium uses two reserved names and a loopback HTTPS proxy. Only this browser process trusts the ephemeral certificate by public key. Discovery, JWKS and token requests use the in-memory issuer.
 
 - Missing or invalid CSRF on the start form must return 403 before contacting the issuer.
 - The configured callback must stay fixed even when the start URL contains a competing redirect. The issuer must reject changed or duplicate callback parameters.
 - The browser must send no application cookie to the issuer. The cross-site GET returns with the original anonymous cookie. A failed second factor leaves that cookie intact.
 - A valid recovery code must replace the anonymous cookie with a fresh local session. Both cookies use the configured namespace, Secure, HttpOnly and SameSite=Lax. Replaying the callback must fail without a second token exchange.
+- A local password login must support review, cancellation and explicit confirmation. Cancellation leaves no link. Linking preserves the local session.
+- After logout the linked account can sign in without a factor if MFA is disabled. Local logout must revoke the resulting session.
 
-This fixture exercises the private service through test routes. It adds no public login endpoints, external credentials or production network exceptions.
+[#446](https://github.com/Iam-Sanja/fexu-rs/pull/446) closed #174 with a test-only router. [#447](https://github.com/Iam-Sanja/fexu-rs/pull/447) exercises the application routes directly.

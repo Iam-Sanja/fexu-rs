@@ -1,7 +1,8 @@
-//! Private OIDC authorization and callback handling. Public sign-in stays disabled.
+//! OIDC browser routes require explicit application registration.
 //! See `docs/auth-oidc-contract.md` for the acceptance requirements.
 
 mod authorization;
+mod browser;
 mod callback;
 mod callback_mfa;
 mod claims;
@@ -28,6 +29,8 @@ mod token_transport;
 mod transaction;
 mod transaction_store;
 
+pub use browser::oidc_routes;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteProtocol {
     Oidc,
@@ -36,8 +39,9 @@ pub enum RemoteProtocol {
 }
 
 impl RemoteProtocol {
+    /// Protocol support in this build. Applications opt in separately via `oidc_routes`.
     pub const fn is_implemented(self) -> bool {
-        false
+        matches!(self, Self::Oidc)
     }
 }
 
@@ -46,13 +50,9 @@ mod tests {
     use super::RemoteProtocol;
 
     #[test]
-    fn remote_protocols_are_not_implemented() {
-        for protocol in [
-            RemoteProtocol::Oidc,
-            RemoteProtocol::OAuthAuthorizationCode,
-            RemoteProtocol::Passkey,
-        ] {
-            assert!(!protocol.is_implemented());
-        }
+    fn only_oidc_has_a_browser_implementation() {
+        assert!(RemoteProtocol::Oidc.is_implemented());
+        assert!(!RemoteProtocol::OAuthAuthorizationCode.is_implemented());
+        assert!(!RemoteProtocol::Passkey.is_implemented());
     }
 }
