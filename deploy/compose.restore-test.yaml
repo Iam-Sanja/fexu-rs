@@ -1,0 +1,28 @@
+# CI only. Overlay the disposable project after stopping the original app.
+x-media: &media
+  image: ${FEXU_DRILL_IMAGE:?use the isolated Compose test script}
+  pull_policy: never
+  network_mode: none
+  working_dir: /home/fexu/media
+  healthcheck:
+    disable: true
+
+services:
+  media-source:
+    <<: *media
+    volumes:
+      - fexu_deploy_media:/home/fexu/media:ro
+
+  media-target:
+    <<: *media
+    volumes:
+      - recovered_media:/home/fexu/media
+
+  app:
+    environment:
+      DATABASE_URL: postgres://fexu_app:${FEXU_APP_PASSWORD:?set a test password}@db:5432/fexu_test_recovered
+    volumes:
+      - recovered_media:/home/fexu/media
+
+volumes:
+  recovered_media:

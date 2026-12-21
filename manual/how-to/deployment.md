@@ -58,6 +58,17 @@ Use a disposable staging pool and a harmless job with a known handler. Disable a
 
 The [Docker test](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#worker-outage-drill) exercises the timeout and queue recovery with an in-memory notification. Repeat the rehearsal with the mount permissions and restart policy you plan to use.
 
+## Restore the database and media together
+
+Use an isolated environment with a new database and an empty volume. Keep the original data intact until the restored application has passed verification.
+
+1. Pause incoming writes and stop the app, workers and cleanup tasks. Wait for in-flight storage work to settle. Record the application revision, storage namespace and snapshot time.
+2. While writers remain stopped, back up PostgreSQL and the complete media root, including hidden files and metadata. Protect the backups and integrity records. Verify the pair before restoring either part.
+3. Restore into separate targets. Compare file paths and hashes. Confirm the runtime user can read and write the restored directory and that the application uses the intended database and volume.
+4. Start only the isolated copy. Download a known private file as its owner, compare its bytes and filename, and check that anonymous access is refused. Reconcile [storage records and quotas](../topics/storage.md#offline-backup-and-restore-of-local-media) before reopening writes.
+
+If a check fails, keep writers stopped and retain the original snapshot. Record the failure and retry with fresh targets. The [Compose exercise](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#database-and-media-restore) uses disposable data. Repeat the checks with your own backup system and permissions.
+
 ## Deployment checklist
 
 - Provide `DATABASE_URL` through a protected secret rather than a committed file.

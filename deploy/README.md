@@ -47,6 +47,16 @@ The script adds [a CI-only overlay](compose.worker-test.yaml). The ordinary stac
 
 The fixture bypasses normal enqueueing to isolate recovery. It never contacts SMTP. Separately test the target supervisor and volume permissions in isolated staging.
 
+## Database and media restore
+
+The same [deployment test](../scripts/test-deployment-compose.sh) continues after the worker stops. It uploads a private text file over HTTPS and verifies both the owner's download and a 401 for an anonymous request. The script then stops the proxy and application and checks that no application or worker container is running.
+
+The [restore overlay](compose.restore-test.yaml) gives two non-root helpers separate media mounts and no network access. The source mount is read-only. The target must be empty. The test pairs a custom-format PostgreSQL dump with a tar archive of the complete media root, including hidden files. It checks that a truncated copy fails verification before restoring the original pair to a new database and volume.
+
+Before startup, the test compares the relative paths and SHA-256 digests of all regular files. It checks the recovered app's database name and mounted volume, restarts the proxy and repeats the HTTPS download and access checks with the original session. The source application stays offline. Cleanup removes both temporary volumes and the database container.
+
+This exercise uses archives it creates in a private directory. The checksums detect accidental corruption. Protect the backup and its integrity record independently on a real host. Follow the [operator checklist](../manual/how-to/deployment.md#restore-the-database-and-media-together) before any rollout.
+
 ## Direct local HTTP
 
 ```text

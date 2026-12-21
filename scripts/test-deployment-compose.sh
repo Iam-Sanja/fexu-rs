@@ -8,6 +8,7 @@ project="fexu-smoke-$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
 export FEXU_DRILL_IMAGE="$project-app"
 compose=(docker compose --project-name "$project" --file "$root/deploy/compose.yaml"
   --file "$root/deploy/compose.worker-test.yaml")
+recovery=("${compose[@]}" --file "$root/deploy/compose.restore-test.yaml")
 export POSTGRES_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 export FEXU_APP_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
 export FEXU_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
@@ -24,15 +25,16 @@ cleanup() {
       awk '/^\[(ERROR|OK|WARN)\] / {print $1, $2}' "$work/check.log" >&2
     fi
   fi
-  "${compose[@]}" down --volumes --remove-orphans || true
+  "${recovery[@]}" down --volumes --remove-orphans || true
   docker image rm "$FEXU_DRILL_IMAGE" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
 "${compose[@]}" config --quiet
+"${recovery[@]}" config --quiet
 "${compose[@]}" build app
 "${compose[@]}" up -d --wait db
-# The owner is used only for the explicit migration and fixture user setup.
+# Use the owner for migrations, fixture user setup and the offline dump/restore.
 owner_url="postgres://fexu:${POSTGRES_PASSWORD}@db:5432/fexu_test_deploy"
 "${compose[@]}" run --rm --no-deps -e DATABASE_URL="$owner_url" app \
   fexu migrate up --migrations-dir /home/fexu/migrations
@@ -242,5 +244,102 @@ check_poll expired
   test "$#" -eq 1 && test -f "$1"
 '
 echo "PASS: replacement worker drained the pending notice in one attempt and cleared its marker on SIGTERM"
+
+# Exercise the real upload route and keep credentials in the private work directory.
+media_probe() {
+  python3 - "$root/scripts" "$base" "$work" "$1" <<'PY'
+import json
+import secrets
+import sys
+import uuid
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from v012_fullstack_upgrade_lib import HttpClient
+
+base, work, phase = sys.argv[2], Path(sys.argv[3]), sys.argv[4]
+client = HttpClient(base)
+owner = {"Cookie": "fexu_session=" + (work / "session").read_text()}
+if phase == "before":
+    status, _, body = client.request("GET", "/auth/csrf", headers=owner)
+    assert status == 200, f"CSRF request returned {status}"
+    payload = ("Private recovery fixture " + secrets.token_hex(32)).encode()
+    status, _, reply = client.request("POST", "/uploads", headers={
+        **owner, "Origin": base, "x-csrf-token": json.loads(body)["csrf_token"],
+        "Content-Type": "text/plain", "x-original-name": "recovery.txt",
+    }, body=payload)
+    assert status == 200, f"fixture upload returned {status}"
+    (work / "upload-id").write_text(str(uuid.UUID(json.loads(reply)["id"])))
+    (work / "payload").write_bytes(payload)
+
+path = "/uploads/" + (work / "upload-id").read_text()
+status, headers, content = client.request("GET", path, headers=owner)
+assert status == 200 and content == (work / "payload").read_bytes(), "owner download mismatch"
+assert "recovery.txt" in headers["content-disposition"], "filename metadata missing"
+status, _, _ = HttpClient(base).request("GET", path)
+assert status == 401, f"anonymous download returned {status}"
+print(f"PASS: owner download and anonymous denial {phase} restore")
+PY
+}
+
+media_probe before
+"${compose[@]}" stop -t 30 proxy app
+writers="$("${compose[@]}" ps --status running -q app worker)"
+test -z "$writers"
+# Use only the database and volumes created for this invocation. Keep all writers
+# offline from the start of the dump through verification of the restored files.
+db_exec=("${compose[@]}" exec -T db)
+media_run=("${recovery[@]}" run --rm --no-deps -T)
+"${db_exec[@]}" pg_dump -U fexu -Fc fexu_test_deploy >"$work/database.dump"
+"${media_run[@]}" media-source sh -ec '
+  test "$(id -u)" -ne 0
+  test ! -w .
+  test -f .deployment-probe
+  tar -cf - .
+' >"$work/media.tar"
+(cd "$work" && sha256sum database.dump media.tar >snapshot.sha256)
+verify_snapshot() {
+  (cd "$1" && sha256sum --check --status -) <"$work/snapshot.sha256"
+}
+# Reject a damaged copy before creating the destination database or writing media.
+mkdir "$work/damaged"
+ln "$work/database.dump" "$work/damaged/database.dump"
+head -c 64 "$work/media.tar" >"$work/damaged/media.tar"
+if verify_snapshot "$work/damaged"; then
+  echo "truncated archive passed verification" >&2
+  exit 1
+fi
+verify_snapshot "$work"
+
+"${db_exec[@]}" createdb -U fexu fexu_test_recovered
+"${db_exec[@]}" pg_restore -U fexu -d fexu_test_recovered \
+  --exit-on-error --single-transaction <"$work/database.dump"
+"${media_run[@]}" media-target sh -ec '
+  test "$(id -u)" -ne 0
+  entries=$(ls -A)
+  test -z "$entries"
+  tar --no-same-owner --keep-old-files -xf -
+  test "$(cat .deployment-probe)" = fixture
+' <"$work/media.tar"
+# Compare every regular file, including sidecars and dotfiles, before boot.
+for service in media-source media-target; do
+  "${media_run[@]}" "$service" sh -ec 'find . -type f -exec sha256sum {} +' |
+    LC_ALL=C sort >"$work/$service.hashes"
+done
+test -s "$work/media-source.hashes"
+cmp "$work/media-source.hashes" "$work/media-target.hashes"
+echo "PASS: paired PostgreSQL and media restore, damaged archive rejection and matching file hashes"
+
+"${recovery[@]}" up -d --no-deps --force-recreate --wait app
+"${recovery[@]}" exec -T app sh -ec '
+  test "${DATABASE_URL##*/}" = fexu_test_recovered
+  test -w /home/fexu/media
+'
+restored_id="$("${recovery[@]}" ps -q app)"
+mount="$(docker inspect "$restored_id" --format '{{range .Mounts}}{{if eq .Destination "/home/fexu/media"}}{{.Name}}{{end}}{{end}}')"
+test "$mount" = "${project}_recovered_media"
+"${recovery[@]}" up -d --no-deps --force-recreate --wait proxy
+curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 \
+  --retry 10 --retry-delay 1 --retry-connrefused "$base/readyz"
+media_probe after
 
 echo "PASS: disposable Compose TLS, runtime role, database outage, graceful exit and volume/session persistence"
