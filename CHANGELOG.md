@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise a real worker outage in disposable Compose CI. Check the four-minute heartbeat expiry, independent web readiness, processing of a waiting job after restart and cleanup on SIGTERM.
 - Add optional worker polling evidence to `fexu check --deploy`. Set `FEXU_WORKER_HEARTBEAT_DIR` on both processes to require a recent completed poll from the selected pool.
 - Keep `fexu check --deploy` read-only by omitting Cargo and `schema_command`. Read a prepared snapshot from `FEXU_SCHEMA_FILE`. Warn when a configured model comparison is skipped. Use the same debug override as the application. Plain `fexu check` retains compilation and schema discovery.
 - [#448](https://github.com/Iam-Sanja/fexu-rs/pull/448) closed #85 after the HTTP session tests passed on SQLite and PostgreSQL. Real-provider staging remains under #94.

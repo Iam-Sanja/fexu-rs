@@ -19,7 +19,7 @@ Fexu is a Django-inspired, **experimental** web framework on **Axum**, **Tera**,
 
 **OpenID Connect (unreleased).** Applications can [enable OIDC explicitly](docs/auth-providers.md#enable-oidc) alongside password login. Users first sign in locally, review the external identity and confirm the link. Local roles and MFA still apply. The default router performs no discovery. Try the [Axum example](crates/fexu-auth/examples/oidc_login.rs) with the [setup guide](manual/topics/auth-and-admin.md#try-openid-connect). The [HTTP tests](docs/auth-oidc-contract.md#http-session-lifecycle) cover logout during sign-in, recovery and a return to password-only login on SQLite and PostgreSQL.
 
-**Deployment checks (unreleased).** `fexu check --deploy` inspects settings and migration status without running Cargo or the project's schema command. For a model comparison, [prepare a snapshot during the build](manual/how-to/deployment.md#prepare-the-application) and supply it through `FEXU_SCHEMA_FILE`. To verify recent polling by a separate worker, [configure a private heartbeat directory](manual/how-to/deployment.md#check-worker-polling).
+**Deployment checks (unreleased).** `fexu check --deploy` inspects settings and migration status without running Cargo or the project's schema command. For a model comparison, [prepare a snapshot during the build](manual/how-to/deployment.md#prepare-the-application) and supply it through `FEXU_SCHEMA_FILE`. To verify recent polling by a separate worker, [configure a private heartbeat directory](manual/how-to/deployment.md#check-worker-polling). The [Docker recovery test](deploy/README.md#worker-outage-drill) checks what happens to a queued job when the last worker stops.
 
 ## Features
 

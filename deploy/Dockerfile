@@ -14,7 +14,8 @@ COPY --from=build /src/target/release/myshop /usr/local/bin/myshop
 COPY --from=build /src/target/release/fexu /usr/local/bin/fexu
 COPY --from=build /src/examples/myshop/static /home/fexu/static
 COPY --from=build /src/examples/myshop/migrations /home/fexu/migrations
-RUN mkdir -p /home/fexu/media && chown fexu:fexu /home/fexu/media
+RUN mkdir -p /home/fexu/media && chown fexu:fexu /home/fexu/media \
+    && install -d -o fexu -g fexu -m 0700 /home/fexu/worker-heartbeats
 USER fexu
 ENV BIND_ADDRESS=0.0.0.0:8080
 ENV FEXU_ALLOW_WILDCARD_BIND=true

@@ -41,6 +41,8 @@ In the development workspace, set [`FEXU_WORKER_HEARTBEAT_DIR`](../manual/how-to
 
 `prepare`, `run_once`, the web process and `/readyz` do not publish markers. `fexu_jobs::worker_heartbeat_recent()` returns `Ok(None)` when disabled. It accepts a regular empty marker with the expected name and modification time between now and 240 seconds ago. It skips malformed names, symlinks, future timestamps and stale markers. The interval accommodates the maximum 60-second idle sleep and 120-second handler timeout.
 
+To check recovery, follow the [isolated outage drill](deployment.md#worker-outage-drill). Track the queued row as well as the poll timestamp. A worker can report a fresh poll while a job for an unregistered handler remains pending.
+
 ## Lease
 
 The claim is a conditional `UPDATE`. The new line gets `lease_owner`, a new `lease_token` and `lease_expires_at`. Only the update that hits exactly one line owns the job. A second worker will not receive the same line until the lease has expired. Then `attempts` increases.
