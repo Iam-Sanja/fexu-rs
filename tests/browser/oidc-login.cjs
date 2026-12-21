@@ -12,6 +12,8 @@ const issuer = "https://identity.example.test";
 const callback = app + "/oidc/callback";
 const other = "https://untrusted.invalid/return";
 const recovery = process.env.FEXU_TEST_RECOVERY;
+const password = process.env.FEXU_TEST_PASSWORD;
+delete process.env.FEXU_TEST_PASSWORD;
 delete process.env.FEXU_TEST_RECOVERY;
 
 let phase = "prepare local HTTPS";
@@ -33,7 +35,11 @@ function localSites(port) {
     const path = req.url.split("?")[0];
     const allowed = origin === issuer
       ? path === "/authorize"
-      : origin === app && ["/", "/start", "/oidc/callback", "/mfa", "/me"].includes(path);
+      : origin === app && [
+          "/", "/account.js", "/auth/login", "/auth/logout", "/auth/csrf", "/auth/oidc/identities",
+          "/oidc", "/oidc/start", "/oidc/callback", "/oidc/mfa", "/oidc/link", "/oidc/review",
+          "/oidc/confirm", "/oidc/cancel",
+        ].includes(path);
     if (!allowed || req.headers.host !== req.socket.servername) {
       res.writeHead(404).end();
       return;
@@ -76,7 +82,7 @@ async function flow(browser) {
     if (![app, issuer].includes(new URL(request.url()).origin)) unexpected = true;
   });
   phase = "anonymous session";
-  await page.goto(app);
+  await page.goto(app + "/oidc");
   const original = await cookie(context, "oidctest_anonymous");
   const stillAnonymous = async () => {
     assert.ok((await cookie(context, "oidctest_anonymous")) === original);
@@ -90,18 +96,18 @@ async function flow(browser) {
       else input.value = "invalid";
     }, kind);
     const [response] = await Promise.all([
-      page.waitForResponse((response) => response.url() === app + "/start"),
+      page.waitForResponse((response) => response.url() === app + "/oidc/start"),
       page.getByRole("button", { name: "Sign in" }).click(),
     ]);
     assert.equal(response.status(), 403);
     assert.equal(traffic.authorizations, 0);
     await stillAnonymous();
-    await page.goto(app);
+    await page.goto(app + "/oidc");
   }
 
   phase = "fixed authorization redirect";
   await page.locator("form").evaluate((form, target) => {
-    form.action = "/start?redirect_uri=" + encodeURIComponent(target);
+    form.action = "/oidc/start?redirect_uri=" + encodeURIComponent(target);
   }, other);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("button", { name: "Approve" }).waitFor();
@@ -136,19 +142,25 @@ async function flow(browser) {
   await stillAnonymous();
 
   phase = "failed factor keeps the anonymous cookie";
-  const bad = await page.evaluate(async () => {
-    const data = new URLSearchParams(new FormData(document.querySelector("form")));
-    data.set("code", "invalid");
-    return (await fetch("/mfa", { method: "POST", body: data, redirect: "manual" })).status;
+  const retry = await context.newPage();
+  await retry.goto(app);
+  const bad = await retry.evaluate(async (fields) => {
+    const body = new URLSearchParams({ ...fields, code: "invalid" });
+    const response = await fetch("/oidc/mfa", { method: "POST", body, redirect: "manual" });
+    return [response.status, response.headers.get("cache-control")];
+  }, {
+    csrf: await page.locator("[name=csrf]").inputValue(),
+    challenge: await page.locator("[name=challenge]").inputValue(),
   });
-  assert.equal(bad, 403);
+  assert.deepEqual(bad, [403, "no-store"]);
+  await retry.close();
   await stillAnonymous();
 
   phase = "successful local factor rotates the browser session";
   await page.locator("[name=code]").fill(recovery);
   await page.getByRole("button", { name: "Verify" }).click();
   await page.getByText("Signed in", { exact: true }).waitFor();
-  assert.ok(page.url() === app + "/me");
+  assert.ok(page.url() === app + "/");
   const issued = await cookie(context, "oidctest_session");
   assert.ok(issued !== original);
   assert.equal(await page.evaluate(() => document.cookie), "");
@@ -161,9 +173,64 @@ async function flow(browser) {
   await context.close();
 }
 
+async function linkAndSignIn(browser) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const verify = async (label) => {
+    await page.locator("[name=password]").fill(password);
+    await page.getByRole("checkbox").check();
+    await button(label).click();
+  };
+  const logout = async () => {
+    await button("Sign out").click();
+    await button("Sign in locally").waitFor();
+    assert.equal((await context.cookies(app)).length, 0);
+  };
+  phase = "local account sign-in";
+  await page.goto(app);
+  await page.getByLabel("Email").fill("linked@example.test");
+  await page.getByLabel("Password").fill(password);
+  await button("Sign in locally").click();
+  await button("Sign out").waitFor();
+  const original = await cookie(context, "oidctest_session");
+
+  for (const cancel of [true, false]) {
+    phase = cancel ? "cancel after preview" : "confirm reviewed link";
+    await page.getByRole("link", { name: "Link an identity" }).click();
+    await verify("Start linking");
+    await button("Approve").click();
+    await button("Review identity").click();
+    await page.getByText("subject-1", { exact: true }).waitFor();
+    assert.equal(page.url(), app + "/oidc/review");
+    if (cancel) {
+      await button("Cancel").click();
+      await page.getByText("No identities on this page.").waitFor();
+    } else {
+      await verify("Confirm link");
+      await button("Unlink").waitFor();
+    }
+    assert.equal(page.url(), app + "/auth/oidc/identities");
+    assert.ok((await cookie(context, "oidctest_session")) === original);
+    await page.goto(app);
+  }
+  phase = "logout and sign in with linked identity";
+  await logout();
+  await page.getByRole("link", { name: "Sign in with OpenID Connect" }).click();
+  await button("Sign in").click();
+  await button("Approve").click();
+  await button("Sign out").waitFor();
+  assert.ok((await cookie(context, "oidctest_session")) !== original);
+  assert.equal(traffic.cookieLeak, false);
+  assert.equal(traffic.callbacks, 3);
+  await logout();
+  await context.close();
+}
+
 async function main() {
   const port = Number(process.argv[2]);
-  assert.ok(Number.isInteger(port) && port > 0 && port < 65536 && recovery);
+  assert.ok(Number.isInteger(port) && port > 0 && port < 65536 && Boolean(recovery) !== Boolean(password));
   const { server, pin } = localSites(port);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -179,7 +246,8 @@ async function main() {
           ", MAP identity.example.test " + local + ", MAP * ~NOTFOUND",
       ],
     });
-    await flow(browser);
+    if (password) await linkAndSignIn(browser);
+    else await flow(browser);
   } finally {
     if (browser) await browser.close();
     server.close();

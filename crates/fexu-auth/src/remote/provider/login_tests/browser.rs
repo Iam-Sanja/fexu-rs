@@ -1,69 +1,21 @@
-//! Mounted test routes only. Chromium navigates between two distinct HTTPS sites.
+//! Use the same OIDC router and example pages as a real application.
 
 use super::*;
-use crate::routes::append_cookie;
-use axum::extract::{RawQuery, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::extract::{RawQuery, Request, State};
+use axum::http::{header, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
-use axum::{Form, Router};
-use serde::Deserialize;
+use axum::routing::get;
+use axum::Router;
 use std::process::Command;
+use tower::ServiceExt;
 use url::Url;
 
-#[derive(Clone)]
-struct Fixture {
-    auth: AuthService,
-    provider: Arc<Provider>,
-    issuer: Issuer,
-}
-
-#[derive(Deserialize)]
-struct StartForm {
-    #[serde(default)]
-    csrf: String,
-}
-
-#[derive(Deserialize)]
-struct FactorForm {
-    csrf: String,
-    challenge: String,
-    code: String,
-}
-
-async fn index(State(app): State<Fixture>, headers: HeaderMap) -> Response {
-    let session = app.auth.ensure_anonymous_session(&headers).await.unwrap();
-    let mut response = Html(format!(
-        "<form method=post action=/start>\
-         <input type=hidden name=csrf value=\"{}\">\
-         <button>Sign in</button></form>",
-        session.csrf_token
-    ))
-    .into_response();
-    if let Some(cookie) = session.cookie {
-        append_cookie(&mut response, &cookie);
-    }
-    response
-}
-
-async fn start(
-    State(app): State<Fixture>,
-    headers: HeaderMap,
-    method: Method,
-    Form(form): Form<StartForm>,
-) -> Response {
-    let redirect = app
-        .provider
-        .start(&app.auth, &headers, &method, &form.csrf)
-        .await;
-    match redirect {
-        Ok(url) => Redirect::to(url.as_str()).into_response(),
-        Err(_) => StatusCode::FORBIDDEN.into_response(),
-    }
-}
+#[path = "../../../../examples/oidc_login/site.rs"]
+mod site;
 
 async fn authorize(
-    State(app): State<Fixture>,
+    State(issuer): State<Issuer>,
     headers: HeaderMap,
     method: Method,
     RawQuery(query): RawQuery,
@@ -77,97 +29,75 @@ async fn authorize(
     let mut url = Url::parse(ISSUER).unwrap();
     url.set_path("/authorize");
     url.set_query(query.as_deref());
-    let Some(query) = app.issuer.authorize_url(&url, Case::Valid) else {
+    let Some(query) = issuer.authorize_url(&url, Case::Valid) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     Redirect::to(&format!("{CALLBACK}?{query}")).into_response()
 }
 
-fn signed_in(issued: IssuedSession) -> Response {
-    let mut response = Redirect::to("/me").into_response();
-    append_cookie(&mut response, &issued.cookie);
-    for cookie in issued.clear_cookies {
-        append_cookie(&mut response, &cookie);
-    }
-    response
+async fn with_issuer(State(issuer): State<Issuer>, request: Request, next: Next) -> Response {
+    issuer.run(next.run(request)).await
 }
 
-async fn callback(
-    State(app): State<Fixture>,
-    headers: HeaderMap,
-    method: Method,
-    RawQuery(query): RawQuery,
-) -> Response {
-    let query = query.as_deref().unwrap_or_default();
-    let future = app
-        .provider
-        .login_callback(&app.auth, &headers, &method, query);
-    match app.issuer.run(future).await {
-        Ok(issued) => signed_in(issued),
-        Err(AuthError::MfaPending(pending)) => {
-            let session = app.auth.ensure_anonymous_session(&headers).await.unwrap();
-            assert!(session.cookie.is_none());
-            // Only server-generated, URL-safe values are rendered in this fixture.
-            Html(format!(
-                "<form method=post action=/mfa>\
-                 <input type=hidden name=csrf value=\"{}\">\
-                 <input type=hidden name=challenge value=\"{}\">\
-                 <input name=code autocomplete=off>\
-                 <button>Verify</button></form>",
-                session.csrf_token, pending.challenge
-            ))
-            .into_response()
-        }
-        Err(_) => StatusCode::FORBIDDEN.into_response(),
-    }
+fn settings() -> AuthConfig {
+    let mut settings = AuthConfig::development()
+        .with_cookie_namespace("oidctest")
+        .unwrap();
+    settings.environment = Environment::Production;
+    settings.cookie_secure = true;
+    settings.allowed_origins = vec![Url::parse(CALLBACK).unwrap().origin().ascii_serialization()];
+    settings
 }
 
-async fn complete(
-    State(app): State<Fixture>,
-    headers: HeaderMap,
-    method: Method,
-    Form(form): Form<FactorForm>,
-) -> Response {
-    let result = callback_mfa::complete(
-        &app.auth,
-        &headers,
-        &method,
-        &form.csrf,
-        &form.challenge,
-        &form.code,
-        "chromium",
-    )
-    .await;
-    match result {
-        Ok(issued) => signed_in(issued),
-        Err(_) => StatusCode::FORBIDDEN.into_response(),
-    }
+fn local(auth: &AuthService) -> Router {
+    crate::mount(Router::new()).with_state(crate::AppState {
+        db: auth.database().clone(),
+        auth: Some(auth.clone()),
+        mail: None,
+    })
 }
 
-async fn me(State(app): State<Fixture>, headers: HeaderMap) -> Response {
-    match app.auth.authenticate(&headers, &Method::GET).await {
-        Ok(user) if user.email == EMAIL => Html("Signed in").into_response(),
-        _ => StatusCode::UNAUTHORIZED.into_response(),
-    }
+#[tokio::test]
+async fn oidc_routes_require_explicit_mount_and_pinned_authority() {
+    let db = fexu_db::connect("sqlite::memory:").await.unwrap();
+    let auth = AuthService::new(db, settings());
+    let request = |host: &str| {
+        axum::http::Request::builder()
+            .uri("/oidc")
+            .header(header::HOST, host)
+            .body(axum::body::Body::empty())
+            .unwrap()
+    };
+    let response = local(&auth)
+        .oneshot(request("app.fexu.test"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let issuer = Issuer::new();
+    let routes = issuer
+        .run(crate::oidc_routes(auth, ISSUER, "fexu-test"))
+        .await
+        .unwrap();
+    let response = routes.oneshot(request("other.example.test")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!response.headers().contains_key(header::SET_COOKIE));
+    assert_eq!(issuer.exchanges(), 0);
 }
 
-async fn private_headers(mut response: Response) -> Response {
-    let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("origin"));
-    response
-}
-
-fn routes(app: Fixture) -> Router {
-    Router::new()
-        .route("/", get(index))
-        .route("/start", post(start))
-        .route("/authorize", get(authorize).post(authorize))
-        .route("/oidc/callback", get(callback))
-        .route("/mfa", post(complete))
-        .route("/me", get(me))
-        .layer(axum::middleware::map_response(private_headers))
-        .with_state(app)
+async fn chromium(port: u16, variable: &'static str, secret: String) {
+    let status = tokio::task::spawn_blocking(move || {
+        Command::new("node")
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/browser"))
+            .arg("oidc-login.cjs")
+            .arg(port.to_string())
+            .env(variable, secret)
+            .status()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(status.success());
 }
 
 #[tokio::test]
@@ -175,61 +105,45 @@ fn routes(app: Fixture) -> Router {
 async fn oidc_browser_login() {
     let db = fexu_db::connect("sqlite::memory:").await.unwrap();
     crate::apply_migrations(&db).await.unwrap();
-    let mut settings = AuthConfig::development()
-        .with_cookie_namespace("oidctest")
-        .unwrap();
-    settings.cookie_secure = true;
-    let origin = Url::parse(CALLBACK).unwrap().origin().ascii_serialization();
-    settings.allowed_origins = vec![origin.clone()];
-    let auth = AuthService::new(db, settings);
+    let auth = AuthService::new(db, settings());
     let password = crate::password::ephemeral_password();
     auth.create_user(EMAIL, &password, false, false)
         .await
         .unwrap();
-    let mut owner = Owner::login(&auth, &password).await;
-    owner
-        .headers
-        .insert(header::ORIGIN, origin.parse().unwrap());
+    let owner = Owner::login(&auth, &password).await;
     let issuer = Issuer::new();
-    let provider = issuer
-        .run(Provider::discover(config(ISSUER)))
+    let oidc = issuer
+        .run(crate::oidc_routes(auth.clone(), ISSUER, "fexu-test"))
         .await
-        .unwrap();
-    issuer
-        .run(owner.link(&auth, &provider, &issuer, &password))
-        .await;
-    auth.begin_totp(&owner.actor, &password).await.unwrap();
-    let user = owner.actor.id;
-    let (current, _) = codes(&auth, user).await;
-    let recovery = auth.confirm_totp(&owner.actor, &current).await.unwrap();
-    let code = recovery.codes.into_iter().next().unwrap();
-    let before = session_count(&auth, user).await;
-    let exchanges = issuer.exchanges();
-
-    let app = routes(Fixture {
-        auth: auth.clone(),
-        provider: Arc::new(provider),
-        issuer: issuer.clone(),
-    });
+        .unwrap()
+        .layer(from_fn_with_state(issuer.clone(), with_issuer));
+    let app = Router::new()
+        .route("/authorize", get(authorize).post(authorize))
+        .with_state(issuer.clone())
+        .merge(local(&auth))
+        .merge(oidc)
+        .merge(site::pages());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let server = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
-    let status = tokio::task::spawn_blocking(move || {
-        Command::new("node")
-            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/browser"))
-            .arg("oidc-login.cjs")
-            .arg(port.to_string())
-            .env("FEXU_TEST_RECOVERY", code)
-            .status()
-            .unwrap()
-    })
-    .await
-    .unwrap();
+
+    let user = owner.actor.id;
+    let before = session_count(&auth, user).await;
+    chromium(port, "FEXU_TEST_PASSWORD", password.clone()).await;
+    assert_eq!(owner.links(&auth).await, 1);
+    assert_eq!(issuer.exchanges(), 3);
+    assert_eq!(session_count(&auth, user).await, before);
+
+    auth.begin_totp(&owner.actor, &password).await.unwrap();
+    let (current, _) = codes(&auth, user).await;
+    let recovery = auth.confirm_totp(&owner.actor, &current).await.unwrap();
+    let code = recovery.codes.into_iter().next().unwrap();
+    let before = session_count(&auth, user).await;
+    chromium(port, "FEXU_TEST_RECOVERY", code).await;
     server.abort();
-    assert!(status.success());
-    assert_eq!(issuer.exchanges(), exchanges + 1);
+    assert_eq!(issuer.exchanges(), 4);
     assert_eq!(session_count(&auth, user).await, before + 1);
     assert!(crate::RemoteProtocol::Oidc.is_implemented());
 }
