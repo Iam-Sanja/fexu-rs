@@ -221,7 +221,9 @@ async fn http_contract(db: &DatabaseConnection) {
         .unwrap();
     auth.ensure_role("admin").await.unwrap();
     let mut owner = Owner::login(&auth, &password).await;
-    owner.headers.insert(header::ORIGIN, ORIGIN.parse().unwrap());
+    owner
+        .headers
+        .insert(header::ORIGIN, ORIGIN.parse().unwrap());
     let issuer = Issuer::new();
     issuer
         .run(async {
