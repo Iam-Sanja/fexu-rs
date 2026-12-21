@@ -1,4 +1,4 @@
-//! External identity resolution and confirmed link persistence. No session issuance.
+//! External identity resolution, confirmed links and private callback sessions.
 
 use super::claims::ValidatedClaims;
 use super::provider::ConfirmedLink;
@@ -49,8 +49,14 @@ pub(super) async fn resolve(
     Ok(id)
 }
 
-// Consume the anonymous session and issue a fresh local session atomically.
-// Confirmed MFA accounts receive a challenge instead of a session.
+// A password challenge uses a bare digest. Keep OIDC challenges out of that
+// completion path, which cannot recheck the original browser and identity link.
+fn callback_challenge_hash(anonymous_id: Uuid, challenge: &str) -> String {
+    let binding = format!("{anonymous_id}:{challenge}");
+    format!("oidc:{}", crate::service::digest(&binding))
+}
+
+// Only issuing a fresh session consumes the anonymous session.
 #[allow(dead_code)]
 pub(super) async fn issue_callback_session(
     auth: &AuthService,
@@ -86,22 +92,24 @@ pub(super) async fn issue_callback_session(
     if claims.expires_at <= now {
         return Err(AuthError::InvalidCredentials);
     }
-    let consumed = tx
+    // A no-op update locks the live browser while MFA is pending.
+    let browser = tx
         .execute(Statement::from_sql_and_values(
             backend,
             "UPDATE _fexu_anonymous_sessions SET revoked_at=$1 \
              WHERE id=$2 AND token_hash=$3 AND revoked_at IS NULL \
-             AND created_at<=$1 AND expires_at>$1 AND last_seen_at >= $4",
+             AND created_at<=$4 AND expires_at>$4 AND last_seen_at >= $5",
             [
-                now.into(),
+                Value::BigInt((!requires_mfa).then_some(now)),
                 uuid_value(backend, anonymous_id),
                 crate::service::digest(token).into(),
+                now.into(),
                 now.saturating_sub(auth.config.idle_timeout_secs).into(),
             ],
         ))
         .await
         .map_err(AuthError::database)?;
-    if consumed.rows_affected() != 1 || claims.expires_at <= unix_now()? {
+    if browser.rows_affected() != 1 || claims.expires_at <= unix_now()? {
         return Err(AuthError::InvalidCredentials);
     }
     if requires_mfa {
@@ -111,7 +119,7 @@ pub(super) async fn issue_callback_session(
             &tx,
             Uuid::new_v4(),
             user_id,
-            &crate::service::digest(&challenge),
+            &callback_challenge_hash(anonymous_id, &challenge),
             now,
             expires_at,
         )
@@ -703,6 +711,7 @@ pub(crate) async fn http_unlink(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::security_tests::{codes, session_count};
     use crate::{AuthConfig, AuthService};
     use fexu_db::driver::DatabaseConnection;
 
@@ -822,21 +831,18 @@ mod tests {
             .issue_session(&auth, &browser, &Method::GET)
             .await
             .unwrap();
-        assert_eq!(
-            auth.authenticate_token(&issued.token).await.unwrap().id,
-            first.id
-        );
+        let actor = auth.authenticate_token(&issued.token).await.unwrap();
+        assert_eq!(actor.id, first.id);
         assert!(replay
             .issue_session(&auth, &browser, &Method::GET)
             .await
             .is_err());
+
+        auth.begin_totp(&actor, &password).await.unwrap();
+        let (current, _) = codes(&auth, first.id).await;
+        let recovery = auth.confirm_totp(&actor, &current).await.unwrap();
+        let before = session_count(&auth, first.id).await;
         let now = unix_now().unwrap();
-        crate::account_store::replace_totp(db, first.id, "fixture", "fixture", now)
-            .await
-            .unwrap();
-        crate::account_store::confirm_totp(db, first.id, now, now / 30)
-            .await
-            .unwrap();
         let anonymous = auth
             .ensure_anonymous_session(&HeaderMap::new())
             .await
@@ -856,27 +862,35 @@ mod tests {
         else {
             panic!("confirmed TOTP must require a challenge");
         };
-        let challenge = crate::account_store::find_challenge(
-            db,
-            &crate::service::digest(&pending.challenge),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert_eq!(challenge.user_id, first.id);
-        assert_eq!(challenge.expires_at, now + 120);
-        assert!(challenge.consumed_at.is_none());
-        assert!(auth
-            .authenticate_token(&pending.challenge)
+        assert_eq!(pending.expires_at, now + 120);
+        assert!(!format!("{pending:?}").contains(&pending.challenge));
+        let hash = callback_challenge_hash(anonymous.session_id, &pending.challenge);
+        let challenge = crate::account_store::find_challenge(db, &hash)
             .await
-            .is_err());
-        assert!(auth
+            .unwrap()
+            .unwrap();
+        assert_eq!(challenge.user_id, first.id);
+        assert_eq!(challenge.expires_at, pending.expires_at);
+        assert!(challenge.consumed_at.is_none());
+        assert_eq!(session_count(&auth, first.id).await, before);
+        assert!(auth.authenticate_token(&pending.challenge).await.is_err());
+        let browser_actor = auth
             .authenticate_browser_form(&browser, &Method::GET, "")
             .await
-            .is_err());
-        crate::account_store::delete_totp(db, first.id)
-            .await
             .unwrap();
+        assert!(matches!(
+            browser_actor,
+            BrowserActor::Anonymous { session_id } if session_id == anonymous.session_id
+        ));
+
+        // Even a valid recovery code must not complete OIDC via password login.
+        let code = &recovery.codes[0];
+        let result = auth
+            .complete_pending_login(&pending.challenge, code, "oidc", None)
+            .await;
+        assert!(matches!(result, Err(AuthError::InvalidCredentials)));
+        auth.disable_totp(&actor, &password, code).await.unwrap();
+
         let foreign = claims(other, subject);
         assert_eq!(resolve(db, &foreign).await.unwrap(), second.id);
         for invalid in [

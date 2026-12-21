@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-20. Reviewed baseline: `e796e56`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-21. Reviewed baseline: `e796e56`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -63,7 +63,7 @@ Live callback browser binding (PR #441 merged after successful CI): internal GET
 
 Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
 
-Private OIDC MFA challenge (CI pending): confirmed TOTP accounts now receive a hashed, expiring login challenge instead of a session, in the same transaction that consumes the anonymous browser. Shared database tests cover challenge persistence and rejection as a session token. Remote-specific MFA completion, link recheck and public routes remain pending.
+The private callback now returns a browser-bound MFA challenge for linked accounts with confirmed TOTP. The browser remains anonymous. Next, recheck the live browser, active account and identity link when completing MFA, then issue a session atomically. Public OIDC sign-in remains disabled.
 - **Identity [#85](https://github.com/Iam-Sanja/fexu-rs/issues/85), [#172–175](https://github.com/Iam-Sanja/fexu-rs/issues/172):** opt-in OIDC authorization code + PKCE, account linking and replay controls, tested against a local mock provider and existing session/CSRF requirements.
 - **Runtime [#87](https://github.com/Iam-Sanja/fexu-rs/issues/87), [#88](https://github.com/Iam-Sanja/fexu-rs/issues/88):** scoped worker acceptance and shared-cache contracts completed; production gates remain independent.
 - **Reusable apps [#86](https://github.com/Iam-Sanja/fexu-rs/issues/86):** compile-time-compatible versioned app distribution and upgrade lifecycle.

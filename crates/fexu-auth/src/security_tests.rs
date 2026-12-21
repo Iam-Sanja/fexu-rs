@@ -40,7 +40,7 @@ fn email(label: &str) -> String {
     format!("{label}-{}@example.com", Uuid::new_v4().simple())
 }
 
-async fn codes(auth: &AuthService, user_id: Uuid) -> (String, String) {
+pub(crate) async fn codes(auth: &AuthService, user_id: Uuid) -> (String, String) {
     let row = crate::account_store::find_totp(auth.database(), user_id)
         .await
         .expect("totp row")
@@ -63,7 +63,7 @@ async fn codes(auth: &AuthService, user_id: Uuid) -> (String, String) {
     )
 }
 
-async fn session_count(auth: &AuthService, user_id: Uuid) -> usize {
+pub(crate) async fn session_count(auth: &AuthService, user_id: Uuid) -> usize {
     crate::account_store::list_open_sessions(auth.database(), user_id)
         .await
         .expect("sessions")

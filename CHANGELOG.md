@@ -18,7 +18,7 @@
 
 - Private callback session transaction (PR #442 merged after successful CI): recheck the active user and exact link under a user lock, consume the live anonymous cookie once, and issue a fresh local session atomically. Confirmed TOTP accounts are rejected until MFA challenge integration. Shared database tests cover fresh session and replay rejection. Public remote login remains disabled.
 
-- Private OIDC MFA challenge (CI pending): confirmed TOTP accounts now receive a hashed, expiring login challenge instead of a session, in the same transaction that consumes the anonymous browser. Shared database tests cover challenge persistence and rejection as a session token. Remote-specific MFA completion, link recheck and public routes remain pending.
+- Keep anonymous sessions live for confirmed TOTP accounts during the private OIDC callback. Bind pending challenges to the browser and prevent completion through the password login flow.
 
 - Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. PR #425 passed all 15 jobs.
 
