@@ -63,11 +63,7 @@ pub(super) async fn lookup(
 
 // Link mutations take the user lock first. Lock the confirmed factor before
 // touching the challenge, in the same order as disabling TOTP.
-async fn lock_factor(
-    tx: &impl ConnectionTrait,
-    user: Uuid,
-    link: Uuid,
-) -> Result<bool, AuthError> {
+async fn lock_factor(tx: &impl ConnectionTrait, user: Uuid, link: Uuid) -> Result<bool, AuthError> {
     let backend = tx.get_database_backend();
     let result = tx
         .execute(Statement::from_sql_and_values(
@@ -99,7 +95,9 @@ pub(super) async fn complete(
     {
         return Err(AuthError::InvalidCredentials);
     }
-    let actor = auth.authenticate_browser_form(headers, method, csrf).await?;
+    let actor = auth
+        .authenticate_browser_form(headers, method, csrf)
+        .await?;
     let BrowserActor::Anonymous { session_id } = actor else {
         return Err(AuthError::InvalidCredentials);
     };

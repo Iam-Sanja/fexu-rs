@@ -38,7 +38,6 @@ The fullstack 0.2.0 jobs include a local-media upgrade fixture on both databases
 - [ ] #85 and #172–174 still require the local signed-token matrix and browser acceptance before public OIDC sign-in. Identity management already covers owner-only listing and authenticated unlink. [PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) added pending MFA.
   - Run the shared SQLite and PostgreSQL link-store tests for TOTP and recovery completion, wrong browser, missing CSRF, expiry, account deactivation, link replacement and concurrent submissions.
   - Verify the full provider redirect and replay flow separately. Keep remote sign-in disabled until this passes.
-- [ ] #85/#172–174: opt-in OIDC, explicit account linking and mandatory negative/mock/browser tests.
 - [ ] #86/#148: minimum reusable-app and locale contracts with runnable examples.
 - [ ] #80/#84/#91: acceptance of existing admin/forms and clean-room CLI workflow.
 
