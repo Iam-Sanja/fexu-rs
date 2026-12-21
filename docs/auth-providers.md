@@ -148,6 +148,6 @@ Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second c
 
 ### OIDC second factor in development
 
-The private callback resolves an exact issuer and subject against an active local account. [PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) added the pending challenge for confirmed TOTP. The separate completion path checks the original browser and identity link before accepting a fresh TOTP or a recovery code. Password MFA cannot complete this challenge. See the [OIDC contract](auth-oidc-contract.md#pending-oidc-login) for the transaction and retry rules.
+The internal login callback exchanges the one-time authorization code, validates the signature and claims, then issues a session only for a linked, active account. [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) added completion of the local second factor. A verified email or role claim cannot create a link or grant local privileges.
 
-Public remote sign-in remains disabled. `RemoteProtocol::is_implemented()` continues to return `false`.
+The [signed provider tests](auth-oidc-contract.md#signed-provider-tests) use in-memory HTTP with ephemeral keys. Public remote sign-in remains disabled. `RemoteProtocol::is_implemented()` continues to return `false`.

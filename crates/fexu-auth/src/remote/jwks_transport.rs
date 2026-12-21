@@ -32,6 +32,10 @@ impl JwksEndpoint {
     }
 
     pub(super) async fn fetch(&self) -> Result<Jwks, AuthError> {
+        #[cfg(test)]
+        if let Some(io) = super::mock_provider::connect(self.0.as_str()) {
+            return fetch_http(io, &self.0).await;
+        }
         let plan = ConnectionPlan::resolve(self.0.as_str()).await?;
         let stream = tls::connect(&plan).await?;
         fetch_http(stream, plan.endpoint()).await

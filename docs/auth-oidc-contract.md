@@ -276,4 +276,12 @@ The private completion path uses the existing login challenge table. A random se
 
 Completion requires POST and a valid anonymous cookie and CSRF token. After checking the binding, the transaction locks the active account and confirmed factor and checks that the original link still belongs to that account. Removing and recreating an identical issuer/subject pair gives it a new ID and invalidates the old challenge. Invalid codes count toward the five-attempt limit. The existing per-client and per-account rate limits also apply.
 
-A successful transaction records the TOTP step or spends a recovery code, consumes the challenge, revokes the live anonymous session and inserts a fresh local session. A failed insert rolls those writes back. The public sign-in routes and full mock-provider and browser acceptance remain outstanding.
+A successful transaction records the TOTP step or spends a recovery code, consumes the challenge, revokes the live anonymous session and inserts a fresh local session. A failed insert rolls those writes back. [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) implemented this private completion path.
+
+### Signed provider tests
+
+Run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login` for the network-free flow. The PostgreSQL CI job runs `postgres_oidc_signed_login` in a disposable database. Both tests use a task-local HTTP issuer with freshly generated ES256 keys. Only test builds can substitute an in-memory stream for DNS and TLS. The application still parses provider metadata, sends the PKCE verifier to the token endpoint, fetches JWKS and validates the signed token before reading an account link.
+
+The issuer checks S256, the client ID and the exact callback URI. It spends an authorization code once. The tests exercise signature and claim failures, unknown and retired keys, different issuers, email collisions, privilege claims, session fixation, concurrent callbacks, logout replay, deactivation, unlink, closure and local MFA. A tracing capture checks for authorization codes, nonces, state, PKCE verifiers, access and ID tokens, local passwords and email. SQLite also exercises the token endpoint timeout.
+
+The harness supplies the redirect parameters to the callback directly. Browser navigation, cookie policy across origins and the mounted public login routes require separate acceptance under [#174](https://github.com/Iam-Sanja/fexu-rs/issues/174).

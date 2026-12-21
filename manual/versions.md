@@ -165,4 +165,4 @@ Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second c
 
 ### OIDC in the unpublished workspace
 
-[PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) added pending MFA after a verified OIDC callback. The private completion path now rechecks browser and identity ownership before accepting TOTP or a recovery code. It uses the existing challenge table. Public sign-in remains disabled and the published 0.2.0 packages are unchanged.
+[PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) and [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) added the private OIDC challenge and second-factor completion. The development tests now exercise a local signing provider on SQLite and PostgreSQL. The test issuer is excluded from production builds. No migration or configuration change is required, and public OIDC sign-in remains disabled.

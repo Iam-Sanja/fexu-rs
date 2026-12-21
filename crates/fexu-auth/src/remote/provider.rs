@@ -331,7 +331,21 @@ impl Provider {
         callback::prepare_link_query(auth, &self.config, headers, method, query).await
     }
 
-    pub(super) async fn callback(
+    // Only the verified, browser-bound callback can reach session issuance.
+    pub(super) async fn login_callback(
+        &self,
+        auth: &AuthService,
+        headers: &HeaderMap,
+        method: &Method,
+        query: &str,
+    ) -> Result<crate::IssuedSession, AuthError> {
+        self.callback(auth, headers, method, query)
+            .await?
+            .issue_session(auth, headers, method)
+            .await
+    }
+
+    async fn callback(
         &self,
         auth: &AuthService,
         headers: &HeaderMap,
@@ -548,6 +562,9 @@ impl Provider {
         ValidatedClaims::validate(&verified, pending, unix_now()?)
     }
 }
+
+#[cfg(test)]
+mod login_tests;
 
 #[cfg(test)]
 mod tests {
