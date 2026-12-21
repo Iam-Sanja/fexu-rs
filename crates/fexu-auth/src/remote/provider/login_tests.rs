@@ -10,6 +10,7 @@ use std::io::Write;
 use std::sync::{Arc, Mutex as StdMutex};
 
 mod browser;
+mod http;
 
 #[derive(Clone, Default)]
 struct Logs(Arc<StdMutex<Vec<u8>>>);

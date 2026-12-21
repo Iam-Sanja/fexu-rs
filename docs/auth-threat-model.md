@@ -27,6 +27,8 @@ Only merge [the optional routes](auth-providers.md#enable-oidc) at a dedicated H
 
 Linking uses a separate authenticated transaction, an opaque candidate handle, explicit confirmation and fresh local credentials. A local logout revokes the Fexu session. Provider logout does not revoke it. Removing a link prevents new logins through it. Revoke existing sessions separately if compromise is suspected.
 
+If anonymous logout commits while the issuer is preparing a response, the callback must fail even for a validly signed identity. The browser binding is checked again before the local session is written. A revoked anonymous session also cannot redeem an MFA challenge. The [HTTP tests](auth-oidc-contract.md#http-session-lifecycle) exercise this ordering. A session that has already been issued requires its own revocation.
+
 Generic OAuth login, passkeys and a shared replay cache remain outside this release scope.
 
 ## Residual risk

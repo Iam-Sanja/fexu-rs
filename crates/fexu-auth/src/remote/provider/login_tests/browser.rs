@@ -39,7 +39,7 @@ async fn with_issuer(State(issuer): State<Issuer>, request: Request, next: Next)
     issuer.run(next.run(request)).await
 }
 
-fn settings() -> AuthConfig {
+pub(super) fn settings() -> AuthConfig {
     let mut settings = AuthConfig::development()
         .with_cookie_namespace("oidctest")
         .unwrap();
@@ -49,7 +49,7 @@ fn settings() -> AuthConfig {
     settings
 }
 
-fn local(auth: &AuthService) -> Router {
+pub(super) fn local(auth: &AuthService) -> Router {
     crate::mount(Router::new()).with_state(crate::AppState {
         db: auth.database().clone(),
         auth: Some(auth.clone()),

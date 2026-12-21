@@ -17,6 +17,7 @@
 - Exercise discovery, authorization-code exchange, key rotation, local linking, session issuance and MFA against a task-local HTTP issuer on SQLite and PostgreSQL ([#445](https://github.com/Iam-Sanja/fexu-rs/pull/445)).
 - [#446](https://github.com/Iam-Sanja/fexu-rs/pull/446) closed #174 with Chromium checks across two HTTPS sites for CSRF, fixed redirects, MFA cookies and replay.
 - Add `fexu_auth::oidc_routes` for explicit OIDC sign-in and reviewed linking. `RemoteProtocol::Oidc.is_implemented()` now reports support. Default routes and migrations are unchanged. Exercise the [example](crates/fexu-auth/examples/oidc_login.rs) pages in Chromium, including cancellation, confirmation and logout.
+- Test the mounted OIDC routes on SQLite and PostgreSQL. Hold a signed token response across logout, reject replay and privilege claims, check one-time recovery, then verify password access after disabling the router. No runtime or schema change.
 
 - Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. PR #425 passed all 15 jobs.
 
