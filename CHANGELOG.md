@@ -13,7 +13,8 @@
 - Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second collisions; existing v1/v2 proofs remain verifiable until expiry. Single-use enforcement and the five-minute lifetime remain unchanged (PR #439 merged after successful CI).
 
 - The private OIDC callback resolves an active user by issuer and subject and checks the live anonymous browser (#440–442). Confirmed TOTP accounts receive a browser-bound, expiring challenge without a user session [in #443](https://github.com/Iam-Sanja/fexu-rs/pull/443).
-- Complete a pending OIDC challenge internally with TOTP or a single-use recovery code. Recheck the original link, active account, browser and CSRF. Consume the factor, challenge and anonymous session in the same transaction that issues the local session. Public OIDC sign-in stays disabled.
+- [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) completed private OIDC MFA with TOTP or a single-use recovery code. A successful transaction verifies the original browser and identity link before rotating the session.
+- Exercise discovery, authorization-code exchange, key rotation, local linking, session issuance and MFA against a task-local HTTP issuer. The SQLite and disposable PostgreSQL tests require no external credentials. Public OIDC sign-in remains disabled.
 
 - Auth/OIDC: add internal actor/provider-bound identity preview and atomic cancellation of durable linking candidates, with SQLite/PostgreSQL replay and cancel/confirm race tests; no public routes or remote login enabled. PR #425 passed all 15 jobs.
 

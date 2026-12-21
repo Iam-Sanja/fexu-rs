@@ -43,4 +43,6 @@ url = "2.5"
 uuid.workspace = true
 
 [dev-dependencies]
+hyper = { version = "1", features = ["server", "http1"] }
+tracing-subscriber.workspace = true
 tower = { version = "0.5", features = ["util"] }

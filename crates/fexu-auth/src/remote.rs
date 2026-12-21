@@ -1,7 +1,5 @@
-//! Remote login is not implemented. Internal OIDC PKCE primitives are under development.
-//!
-//! Limitations are documented in `docs/auth-threat-model.md`. No method
-//! reports an external login as successful.
+//! Private OIDC authorization and callback handling. Public sign-in stays disabled.
+//! See `docs/auth-oidc-contract.md` for the acceptance requirements.
 
 mod authorization;
 mod callback;
@@ -17,6 +15,8 @@ mod jwks_transport;
 mod link_candidate_store;
 pub(crate) mod link_store;
 mod linking;
+#[cfg(test)]
+mod mock_provider;
 mod network_policy;
 mod pkce;
 mod provider;

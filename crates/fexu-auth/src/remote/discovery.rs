@@ -89,6 +89,10 @@ where
 impl Discovery {
     pub(super) async fn fetch(config: &ProviderConfig) -> Result<Self, AuthError> {
         let endpoint = discovery_url(config)?;
+        #[cfg(test)]
+        if let Some(io) = super::mock_provider::connect(endpoint.as_str()) {
+            return fetch_http(io, &endpoint, config).await;
+        }
         let plan = ConnectionPlan::resolve(endpoint.as_str()).await?;
         let stream = tls::connect(&plan).await?;
         fetch_http(stream, plan.endpoint(), config).await

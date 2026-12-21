@@ -153,4 +153,10 @@ Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second c
 
 The private OIDC callback keeps the browser anonymous until the local second factor succeeds. Use the same browser and submit a fresh authenticator code or an unused recovery code within five minutes. The provider token may expire sooner. If the browser session expires or the identity is unlinked, start a new sign-in. Reconnecting the identity does not restore an earlier challenge.
 
-The password login form cannot complete an OIDC challenge. Public OIDC sign-in remains disabled. This change requires no new configuration or migration.
+The password login form cannot complete an OIDC challenge. Public OIDC sign-in remains disabled.
+
+### Checking the internal login flow
+
+From the repository root, run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login`. The test creates a temporary database and signing keys, verifies the callback and completes local MFA. It needs no provider account, client secret, external network connection or application configuration. The simulated timeout takes about ten seconds.
+
+This test runs the protocol inside the test process. Browser navigation and cookie handling across sites still need separate testing. See the [test contract](../../docs/auth-oidc-contract.md#signed-provider-tests).

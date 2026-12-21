@@ -33,6 +33,11 @@ impl JwksCache {
     }
 
     #[cfg(test)]
+    pub(super) fn elapse_refresh_interval(&mut self) {
+        self.state.last_attempt = Instant::now().checked_sub(REFRESH_INTERVAL);
+    }
+
+    #[cfg(test)]
     pub(super) fn seed_test_document(&mut self, keys: Jwks) {
         let now = Instant::now();
         self.state.document = Some((now, keys));

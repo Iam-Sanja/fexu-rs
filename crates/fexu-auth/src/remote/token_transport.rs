@@ -109,11 +109,27 @@ where
 
 #[allow(dead_code)]
 pub(super) async fn exchange<P>(request: TokenRequest<P>) -> Result<ExchangeResult<P>, AuthError> {
+    #[cfg(test)]
+    if let Some(io) = super::mock_provider::connect(request.endpoint()) {
+        let endpoint = Url::parse(request.endpoint()).map_err(|_| AuthError::InvalidCredentials)?;
+        return exchange_on(io, &endpoint, request).await;
+    }
     let plan = ConnectionPlan::resolve(request.endpoint()).await?;
     let stream = tls::connect(&plan).await?;
+    exchange_on(stream, plan.endpoint(), request).await
+}
+
+async fn exchange_on<I, P>(
+    stream: I,
+    endpoint: &Url,
+    request: TokenRequest<P>,
+) -> Result<ExchangeResult<P>, AuthError>
+where
+    I: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let token = exchange_http(
         stream,
-        plan.endpoint(),
+        endpoint,
         Bytes::copy_from_slice(request.body().as_bytes()),
     )
     .await?;
