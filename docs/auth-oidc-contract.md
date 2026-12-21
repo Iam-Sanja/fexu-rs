@@ -284,4 +284,15 @@ Run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login` for the network-fre
 
 The issuer checks S256, the client ID and the exact callback URI. It spends an authorization code once. The tests exercise signature and claim failures, unknown and retired keys, different issuers, email collisions, privilege claims, session fixation, concurrent callbacks, logout replay, deactivation, unlink, closure and local MFA. A tracing capture checks for authorization codes, nonces, state, PKCE verifiers, access and ID tokens, local passwords and email. SQLite also exercises the token endpoint timeout.
 
-The harness supplies the redirect parameters to the callback directly. Browser navigation, cookie policy across origins and the mounted public login routes require separate acceptance under [#174](https://github.com/Iam-Sanja/fexu-rs/issues/174).
+The signed provider tests pass the callback parameters directly to the private provider. [PR #445](https://github.com/Iam-Sanja/fexu-rs/pull/445) completed the protocol and account-linking checks in #172 and #173.
+
+### Browser acceptance
+
+The Browser CI job runs `oidc_browser_login` separately from the signed database tests. A test-only Axum router serves the application and issuer through a loopback HTTPS proxy. Chromium maps two reserved names to that proxy and trusts a fresh certificate by its public key for this process only. The server-side discovery, key and token requests use the in-memory issuer.
+
+- Missing or invalid CSRF on the start form must return 403 before contacting the issuer.
+- The configured callback must stay fixed even when the start URL contains a competing redirect. The issuer must reject changed or duplicate callback parameters.
+- The browser must send no application cookie to the issuer. The cross-site GET returns with the original anonymous cookie. A failed second factor leaves that cookie intact.
+- A valid recovery code must replace the anonymous cookie with a fresh local session. Both cookies use the configured namespace, Secure, HttpOnly and SameSite=Lax. Replaying the callback must fail without a second token exchange.
+
+This fixture exercises the private service through test routes. It adds no public login endpoints, external credentials or production network exceptions.

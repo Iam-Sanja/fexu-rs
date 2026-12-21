@@ -165,4 +165,4 @@ Reauthentication grants now issue nonce-bound v3 proofs to prevent same-second c
 
 ### OIDC in the unpublished workspace
 
-[PR #443](https://github.com/Iam-Sanja/fexu-rs/pull/443) and [PR #444](https://github.com/Iam-Sanja/fexu-rs/pull/444) added the private OIDC challenge and second-factor completion. The development tests now exercise a local signing provider on SQLite and PostgreSQL. The test issuer is excluded from production builds. No migration or configuration change is required, and public OIDC sign-in remains disabled.
+[PR #445](https://github.com/Iam-Sanja/fexu-rs/pull/445) completed the private protocol and linking tests on SQLite and PostgreSQL. The [Chromium test](topics/auth-and-admin.md#running-the-chromium-login-test) adds cross-site redirects and cookie checks to the MFA coverage from #443 and #444. These tests require no migration or change to published applications. Public OIDC sign-in remains disabled.

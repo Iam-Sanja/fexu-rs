@@ -22,7 +22,7 @@ use url::Url;
 
 pub(super) const ISSUER: &str = "https://identity.example.test";
 pub(super) const OTHER: &str = "https://other.example.test";
-pub(super) const CALLBACK: &str = "https://app.example.test/oidc/callback";
+pub(super) const CALLBACK: &str = "https://app.fexu.test/oidc/callback";
 pub(super) const EMAIL: &str = "linked@example.test";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,8 +88,8 @@ impl Issuer {
         })))
     }
 
-    pub(super) async fn run(&self, future: impl Future<Output = ()>) {
-        ACTIVE.scope(self.clone(), future).await;
+    pub(super) async fn run<T>(&self, future: impl Future<Output = T>) -> T {
+        ACTIVE.scope(self.clone(), future).await
     }
 
     pub(super) fn rotate(&self) {
@@ -115,16 +115,27 @@ impl Issuer {
 
     pub(super) fn authorize(&self, redirect: AuthorizationRedirect, case: Case) -> String {
         let url = Url::parse(redirect.as_str()).unwrap();
+        self.authorize_url(&url, case).unwrap()
+    }
+
+    pub(super) fn authorize_url(&self, url: &Url, case: Case) -> Option<String> {
         let issuer = url.origin().ascii_serialization();
-        assert!(matches!(issuer.as_str(), ISSUER | OTHER));
-        assert_eq!(url.path(), "/authorize");
         let fields: BTreeMap<_, _> = url.query_pairs().collect();
-        assert_eq!(fields.len(), 8);
-        assert_eq!(fields["response_type"], "code");
-        assert_eq!(fields["scope"], "openid");
-        assert_eq!(fields["code_challenge_method"], "S256");
-        assert_eq!(fields["redirect_uri"], CALLBACK);
-        assert_eq!(fields["client_id"], "fexu-test");
+        if !matches!(issuer.as_str(), ISSUER | OTHER)
+            || url.path() != "/authorize"
+            || fields.len() != 8
+            || url.query_pairs().count() != fields.len()
+            || fields.get("response_type")? != "code"
+            || fields.get("scope")? != "openid"
+            || fields.get("code_challenge_method")? != "S256"
+            || fields.get("redirect_uri")? != CALLBACK
+            || fields.get("client_id")? != "fexu-test"
+            || fields.get("nonce")?.is_empty()
+            || fields.get("state")?.is_empty()
+            || fields.get("code_challenge")?.is_empty()
+        {
+            return None;
+        }
         let code = random_token();
         let nonce = fields["nonce"].to_string();
         let challenge = if case == Case::PkceMismatch {
@@ -150,7 +161,7 @@ impl Issuer {
             .query_pairs_mut()
             .append_pair("state", &fields["state"])
             .append_pair("code", &code);
-        callback.query().unwrap().to_owned()
+        callback.query().map(str::to_owned)
     }
 }
 

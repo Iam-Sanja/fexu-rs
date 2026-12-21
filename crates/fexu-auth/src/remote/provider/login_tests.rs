@@ -9,6 +9,8 @@ use fexu_db::driver::DatabaseConnection;
 use std::io::Write;
 use std::sync::{Arc, Mutex as StdMutex};
 
+mod browser;
+
 #[derive(Clone, Default)]
 struct Logs(Arc<StdMutex<Vec<u8>>>);
 

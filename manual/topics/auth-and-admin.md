@@ -159,4 +159,15 @@ The password login form cannot complete an OIDC challenge. Public OIDC sign-in r
 
 From the repository root, run `cargo test -p fexu-auth --lib sqlite_oidc_signed_login`. The test creates a temporary database and signing keys, verifies the callback and completes local MFA. It needs no provider account, client secret, external network connection or application configuration. The simulated timeout takes about ten seconds.
 
-This test runs the protocol inside the test process. Browser navigation and cookie handling across sites still need separate testing. See the [test contract](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/auth-oidc-contract.md#signed-provider-tests).
+### Running the Chromium login test
+
+Use Node.js 22, OpenSSL and a Rust toolchain. From the repository root on Linux, run
+
+```sh
+(cd tests/browser && npm ci && npx playwright install --with-deps chromium)
+cargo test --locked -p fexu-auth --lib -- --ignored --exact remote::provider::login_tests::browser::oidc_browser_login
+```
+
+Look for one passed test. The command starts a temporary SQLite database, an Axum fixture and a loopback HTTPS proxy. It uses two reserved test sites and a short-lived certificate for this browser process. No changes to DNS, the system trust store or the application configuration are needed.
+
+Chromium checks that an invalid start request stays on the application site and that only the configured callback can receive the response. The anonymous cookie survives a failed second factor. A valid recovery code replaces it with a new session. These routes exist only in the test build.

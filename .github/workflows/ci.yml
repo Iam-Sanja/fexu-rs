@@ -586,6 +586,12 @@ jobs:
         working-directory: tests/browser
         run: npx playwright install --with-deps chromium
 
+      - name: Verify the signed OIDC redirect and MFA cookies in Chromium
+        run: |
+          cargo test --locked -p fexu-auth --lib -- --ignored --exact remote::provider::login_tests::browser::oidc_browser_login | tee "$RUNNER_TEMP/oidc-browser.log"
+          grep -Fq 'test remote::provider::login_tests::browser::oidc_browser_login ... ok' "$RUNNER_TEMP/oidc-browser.log"
+        shell: bash
+
       - name: Run the fresh-profile admin login test
         working-directory: tests/browser
         env:

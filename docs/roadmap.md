@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated: 2026-12-21. Reviewed baseline: `1753198`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
+**Updated: 2026-12-21. Reviewed baseline: `74bb80a`.** A plan, not a promise of dates, completeness, or production readiness. Fexu remains experimental.
 
 ## Current releases and version policy
 
@@ -47,7 +47,7 @@ See the [0.3.0 acceptance plan](release-candidate-0.3.md) for release gates.
 
 - **Storage [#96](https://github.com/Iam-Sanja/fexu-rs/issues/96):** backend-neutral local/S3-compatible implementation, authorization, quotas, orphan cleanup, user deletion and media corruption/restore tests. Per-ID settled quota release passed in #296; opt-in local fenced quota cleanup passed in #297. Bounded local quota worker integration passed in #298. Explicit fenced S3 quota release passed in #299. Permanent fencing of ordinary abandoned S3 media passed in #300. Atomic owner quota resizing passed in #301. Read-only owner quota audit passed in #302. Explicit verified historical quota journaling passed in #303. Verified referenced legacy media adoption passed in #304. Bounded owner-scoped legacy candidate discovery passed in #305. Operator-guided migration workflow and shared runtime acceptance passed in #306. Offline SQLite/local namespace restore drill passed in #316. Real PostgreSQL dump/restore with local media namespace passed in #317. Isolated SQLite/S3 current-object restore drill passed in #318. Combined PostgreSQL/S3 current-object restore passed in #319. Local writer subprocess termination and SQLite recovery passed in #320. PostgreSQL local writer subprocess recovery passed in #321. SQLite/S3 writer subprocess recovery after acknowledged publication passed in #322. PostgreSQL/S3 writer subprocess recovery passed in #323. Opt-in transactional reserved media form adapter passed in #324. Scoped generated model media update adapter passed in #325. Transactional generated model media creation adapter passed in #326. Scoped reference-aware model deletion adapter passed in #327. Explicit derived model form media binding passed in #328. Derived multipart media binding passed in #329. Opt-in audited admin media updates passed in #336. Audited admin create and delete adapters passed in #337. Checked reserved media declarations and ordinary admin write boundaries passed all 19 checks in #338. Direct HTTP boundary regression coverage passed all 19 checks in #339. Pre-existing bulk draft and form draft regression coverage passed all 19 checks in #340. Native list-edit suppression and HTTP regression coverage passed all 19 checks in #341. The 0.2.0 upgrade matrix now includes a linked local attachment fixture for SQLite and PostgreSQL. Cross-version S3, automated remote release, physical inventory, version-history recovery and production acceptance remain open. Full image decoding and malware scanning must not be claimed unless actually integrated.
 
-- **Identity [#85](https://github.com/Iam-Sanja/fexu-rs/issues/85).** [#443](https://github.com/Iam-Sanja/fexu-rs/pull/443) and [#444](https://github.com/Iam-Sanja/fexu-rs/pull/444) added browser-bound MFA and transactional completion. The [signed provider tests](auth-oidc-contract.md#signed-provider-tests) exercise the private [protocol](https://github.com/Iam-Sanja/fexu-rs/issues/172) and [account linking](https://github.com/Iam-Sanja/fexu-rs/issues/173) on both database backends. Next, verify CSRF, redirects and cookies through mounted routes in a browser under [#174](https://github.com/Iam-Sanja/fexu-rs/issues/174). Keep public sign-in disabled until acceptance passes.
+- **Identity [#85](https://github.com/Iam-Sanja/fexu-rs/issues/85).** [#445](https://github.com/Iam-Sanja/fexu-rs/pull/445) closed the private [protocol](https://github.com/Iam-Sanja/fexu-rs/issues/172) and [account linking](https://github.com/Iam-Sanja/fexu-rs/issues/173) issues after signed tests on SQLite and PostgreSQL. [#174](https://github.com/Iam-Sanja/fexu-rs/issues/174) adds [Chromium acceptance](auth-oidc-contract.md#browser-acceptance) for redirects, CSRF and MFA cookies. Next, review the opt-in public API, secure deployment defaults and working example before enabling remote sign-in.
 - **Runtime [#87](https://github.com/Iam-Sanja/fexu-rs/issues/87), [#88](https://github.com/Iam-Sanja/fexu-rs/issues/88):** scoped worker acceptance and shared-cache contracts completed; production gates remain independent.
 - **Reusable apps [#86](https://github.com/Iam-Sanja/fexu-rs/issues/86):** compile-time-compatible versioned app distribution and upgrade lifecycle.
 - **Operations [#94](https://github.com/Iam-Sanja/fexu-rs/issues/94):** observability, readiness, graceful shutdown, least-privilege deployment, PostgreSQL/media backup-and-restore drills and incident guidance.
@@ -57,11 +57,11 @@ Each workstream needs its own API, security and multi-backend review. The releas
 
 ### Milestone review on 2026-12-21
 
-These counts include open issues only. Pull requests are tracked separately.
+After #445 merged, 21 issues remained open. The counts below exclude pull requests.
 
 | Milestone | Open issues | Scope |
 | --- | ---: | --- |
-| [v0.3.0](https://github.com/Iam-Sanja/fexu-rs/milestone/1) | 14 | OIDC acceptance, storage, operations, upgrades, apps, forms, admin, CLI and locales |
+| [v0.3.0](https://github.com/Iam-Sanja/fexu-rs/milestone/1) | 12 | OIDC acceptance, storage, operations, upgrades, apps, forms, admin, CLI and locales |
 | [v0.4.0](https://github.com/Iam-Sanja/fexu-rs/milestone/2) | 7 | Optional distributed auth controls (#175), multilingual records, ORM, admin and web utilities |
 | [v0.5.0](https://github.com/Iam-Sanja/fexu-rs/milestone/3) | 1 | Reproducible cross-framework scorecard (#95) |
 | [v1.0.0](https://github.com/Iam-Sanja/fexu-rs/milestone/4) | 1 | Django capability tracker (#58) |
