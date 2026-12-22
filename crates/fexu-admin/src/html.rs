@@ -7135,6 +7135,9 @@ async fn commit_model(
 ) -> Result<Uuid, FexuError> {
     let tx = db.begin().await.map_err(FexuError::database)?;
     let saved = async {
+        if let Some(draft) = tail.draft {
+            drafts::consume_form(&tx, draft, user, model.meta().key, id).await?;
+        }
         let scope = access_scope(model, user, true);
         let saved = if let Some(id) = id {
             let before = model.read_in(&tx, id, &scope).await?;
@@ -7663,10 +7666,13 @@ async fn save_form(
         )
         .await;
     }
-    let draft = form
-        .get("_draft")
-        .and_then(|value| Uuid::parse_str(value).ok())
-        .map(|token| (token, user.session_id, user.id));
+    let draft = match form.get("_draft").map(|v| Uuid::parse_str(v)).transpose() {
+        Ok(draft) => draft,
+        Err(_) => {
+            let text = validation_text(&locale, "conflict.stale");
+            return plain(StatusCode::CONFLICT, &text);
+        }
+    };
     let tail = crate::compose::SaveTail {
         links: &links,
         files: &files,
@@ -7799,6 +7805,9 @@ async fn save_form(
                 _ => format!("/admin/models/{model_key}/{saved}?notice={notice}"),
             };
             redirect(&target)
+        }
+        Err(FexuError::Validation(message)) if message == "conflict.stale" => {
+            plain(StatusCode::CONFLICT, &validation_text(&locale, &message))
         }
         Err(FexuError::Validation(message)) => {
             let field = validation_field(registry.field_slice(model.meta()), &message);

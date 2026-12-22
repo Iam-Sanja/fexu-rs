@@ -39,7 +39,7 @@ pub(crate) struct SaveTail<'a> {
     pub files: &'a [StoredFile<'a>],
     /// Field names whose blob is removed in this transaction. A new file for the same field is saved afterwards.
     pub removals: &'a [&'a str],
-    pub draft: Option<(Uuid, Uuid, Uuid)>,
+    pub draft: Option<Uuid>,
 }
 
 pub async fn groups(
@@ -178,27 +178,27 @@ where
             return SaveResult::Invalid(redisplay(&parent_body, form, &error.to_string()))
         }
     };
-    let operation = Uuid::new_v4();
-    let applied = apply(
-        auth,
-        user,
-        parent,
-        &child_of,
-        &tx,
-        id,
-        parent_body.clone(),
-        parsed,
-        form,
-        operation,
-    )
+    let result = async {
+        if let Some(draft) = tail.draft {
+            drafts::consume_form(&tx, draft, user, parent.meta().key, id).await?;
+        }
+        let saved = apply(
+            auth,
+            user,
+            parent,
+            &child_of,
+            &tx,
+            id,
+            parent_body.clone(),
+            parsed,
+            form,
+            Uuid::new_v4(),
+        )
+        .await?;
+        write_tail(&tx, parent.meta().key, saved, &tail).await?;
+        Ok(saved)
+    }
     .await;
-    let result = match applied {
-        Ok(saved) => match write_tail(&tx, parent.meta().key, saved, &tail).await {
-            Ok(()) => Ok(saved),
-            Err(error) => Err(error),
-        },
-        Err(error) => Err(error),
-    };
     match fexu_db::conclude(tx, result, FexuError::database).await {
         Ok(saved) => SaveResult::Saved(saved),
         Err(FexuError::NotFound) => SaveResult::Missing,
@@ -236,9 +236,6 @@ pub(crate) async fn write_tail(
                 FexuError::Validation(code) => FexuError::Validation(code),
                 _ => FexuError::Validation("admin.store".into()),
             })?;
-    }
-    if let Some((draft, session, actor)) = tail.draft {
-        drafts::delete(tx, draft, session, actor).await?;
     }
     Ok(())
 }
@@ -912,7 +909,10 @@ fn redisplay(
 ) -> Map<String, Value> {
     let mut values = parent.clone();
     for (key, value) in form {
-        if key.starts_with("inline_") || key.starts_with("extra_") || key == "basis" {
+        if key.starts_with("inline_")
+            || key.starts_with("extra_")
+            || matches!(key.as_str(), "basis" | "_draft")
+        {
             values.insert(key.clone(), Value::String(value.clone()));
         }
     }

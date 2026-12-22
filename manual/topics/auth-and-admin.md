@@ -17,6 +17,12 @@ fexu dev
 
 The CLI prompts for a password. Visit the development server's `/admin` route to sign in. Keep `--staff` when an account must access the admin; do not assume `--superuser` alone activates staff status.
 
+## Retry a form draft
+
+When you add an inline row or use a related-record picker, the admin can keep a draft for your current session. Saving the form consumes that draft. A failed transaction leaves it available for correction while it is still valid.
+
+If the connection drops and a second save returns HTTP 409, check the record list before creating a new entry. The first request may have succeeded. Drafts can also expire after 30 minutes or be removed when the session limit is reached. Opening a new form starts a separate operation. Forms without a draft have no duplicate protection from this check.
+
 ## Admin language
 
 In unreleased development source toward v0.3.0, the saved admin language preference (English or German) takes precedence. Without a saved preference, the admin uses the highest-ranked supported entry in the browser's `Accept-Language` header. Regional tags such as `en-US` match their base language; entries with `q=0` are ignored, and ties follow the browser's order.

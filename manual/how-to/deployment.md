@@ -66,7 +66,7 @@ A lost HTTP response leaves the outcome uncertain. Before resubmitting, identify
 - If rollback is confirmed and there are no outstanding external effects, submit once and verify the resulting order and lines.
 - If the result is partial or uncertain, pause retries and resolve the discrepancy. A working readiness endpoint cannot establish the outcome of an earlier request.
 
-The [Docker drill](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#interrupted-order-drill) covers a Myshop admin order interrupted before commit. For a storefront, also rehearse a lost response after commit using disposable data and sandbox integrations. Check that repeating the same operation cannot create a second charge or reservation.
+The [Docker drill](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#interrupted-order-drill) covers a Myshop order interrupted before commit and a lost response after a successful retry. Replaying that [form draft](../topics/auth-and-admin.md#retry-a-form-draft) returns HTTP 409. Verify the saved order separately because a conflict alone cannot prove success. For a storefront, also rehearse a lost response after commit using disposable data and sandbox integrations. Check that repeating the same operation cannot create a second charge or reservation.
 
 ## Restore the database and media together
 

@@ -417,27 +417,42 @@ async fn the_order_form_adds_a_row_without_javascript_or_a_write() {
         .unwrap();
     assert!(draft.body.contains("Apfel"));
     let csrf = field_value(&draft.body, "csrf_token");
-    let saved = ask(
-        "POST",
-        "/admin/models/orders/new".into(),
-        Some(encoded(&[
-            ("csrf_token", &csrf),
-            ("customer", "Ada"),
-            ("ordered_on", "2026-11-07"),
-            ("status", "Offen"),
-            ("inline_lines_0_product", "Apfel"),
-            ("inline_lines_0_quantity", "2"),
-            ("inline_lines_0_unit_price", "199"),
-            ("inline_lines_1_product", "Birne"),
-            ("inline_lines_1_quantity", "1"),
-            ("inline_lines_1_unit_price", "249"),
-            ("save", "detail"),
-        ])),
-        cookie,
-    )
-    .await
-    .unwrap();
+    let token = field_value(&draft.body, "_draft");
+    assert!(Uuid::parse_str(&token).is_ok());
+    let body = encoded(&[
+        ("csrf_token", &csrf),
+        ("_draft", &token),
+        ("customer", "Ada"),
+        ("ordered_on", "2026-11-07"),
+        ("status", "Offen"),
+        ("inline_lines_0_product", "Apfel"),
+        ("inline_lines_0_quantity", "2"),
+        ("inline_lines_0_unit_price", "199"),
+        ("inline_lines_1_product", "Birne"),
+        ("inline_lines_1_quantity", "1"),
+        ("inline_lines_1_unit_price", "249"),
+        ("save", "detail"),
+    ]);
+    let submit = |body| {
+        ask(
+            "POST",
+            "/admin/models/orders/new".into(),
+            Some(body),
+            cookie.clone(),
+        )
+    };
+    let malformed = submit(body.replace(&token, "invalid")).await.unwrap();
+    assert_eq!(malformed.status, 409);
+    let invalid_body = body.replace("quantity=2", "quantity=0");
+    let invalid = submit(invalid_body).await.unwrap();
+    assert_eq!(invalid.status, 422);
+    assert_eq!(field_value(&invalid.body, "_draft"), token);
+    assert!(Order::list(&db).await.unwrap().data.is_empty());
+    let saved = submit(body.clone()).await.unwrap();
     assert_eq!(saved.status, 303);
+    let replay = submit(body).await.unwrap();
+    assert_eq!(replay.status, 409);
+    assert_eq!(Order::list(&db).await.unwrap().data.len(), 1);
     assert_eq!(OrderLine::list(&db).await.unwrap().data.len(), 2);
     server.abort();
 }

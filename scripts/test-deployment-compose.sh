@@ -325,9 +325,11 @@ test "$("${compose[@]}" ps -q app)" != "$app_id"
 curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 \
   --retry 10 --retry-delay 1 --retry-connrefused "$base/readyz"
 test "$(order_state fexu_test_deploy)" = '0|0|0|0'
-python3 "$root/scripts/deployment_order_probe.py" "$work/session" retry
+python3 "$root/scripts/deployment_order_probe.py" "$work/session" lose-response
 test "$(order_state fexu_test_deploy)" = '1|2|1|1'
-echo "PASS: one deliberate resubmission after rollback saved one order and both expected lines"
+python3 "$root/scripts/deployment_order_probe.py" "$work/session" replay
+test "$(order_state fexu_test_deploy)" = '1|2|1|1'
+echo "PASS: one order committed despite a discarded response, replay returned 409"
 
 # Exercise the real upload route and keep credentials in the private work directory.
 media_probe() {
@@ -425,7 +427,8 @@ test "$mount" = "${project}_recovered_media"
 curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 \
   --retry 10 --retry-delay 1 --retry-connrefused "$base/readyz"
 media_probe after
+python3 "$root/scripts/deployment_order_probe.py" "$work/session" replay
 test "$(order_state fexu_test_recovered)" = '1|2|1|1'
-echo "PASS: restored database retained one order and both expected lines"
+echo "PASS: restored database rejected draft replay and retained one order with both lines"
 
 echo "PASS: disposable Compose TLS, runtime role, database outage, graceful exit and volume/session persistence"
