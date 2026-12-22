@@ -47,9 +47,20 @@ The script adds [a CI-only overlay](compose.worker-test.yaml). The ordinary stac
 
 The fixture bypasses normal enqueueing to isolate recovery. It never contacts SMTP. Separately test the target supervisor and volume permissions in isolated staging.
 
+## Interrupted order drill
+
+The [Compose test](../scripts/test-deployment-compose.sh) uses the [HTTPS form probe](../scripts/deployment_order_probe.py) with the existing admin session and a fresh CSRF token. It uses only the disposable PostgreSQL database. No payment provider is involved.
+
+1. With both tables empty, hold a bounded PostgreSQL `SHARE` lock on `order_lines` and submit an order with two lines.
+2. Check that the same backend holds the parent write lock on `orders` and is waiting for the fixture's lock on `order_lines`. The test fails if this state never occurs.
+3. Kill the app container and wait for the interrupted request, the lock holder and the database connection to finish. Verify both tables are empty before and after recreating the app.
+4. Submit once more. Require one order with the two expected products, quantities and unit prices. Check the same result after the paired restore.
+
+This tests an interruption before commit. An application can also commit and then lose the response. Follow the [operator guidance](../manual/how-to/deployment.md#handle-an-interrupted-order) before retrying an ambiguous request.
+
 ## Database and media restore
 
-The same [deployment test](../scripts/test-deployment-compose.sh) continues after the worker stops. It uploads a private text file over HTTPS and verifies both the owner's download and a 401 for an anonymous request. The script then stops the proxy and application and checks that no application or worker container is running.
+The same [deployment test](../scripts/test-deployment-compose.sh) continues after the successful order submission. It uploads a private text file over HTTPS and verifies both the owner's download and a 401 for an anonymous request. The script then stops the proxy and application and checks that no application or worker container is running.
 
 The [restore overlay](compose.restore-test.yaml) gives two non-root helpers separate media mounts and no network access. The source mount is read-only. The target must be empty. The test pairs a custom-format PostgreSQL dump with a tar archive of the complete media root, including hidden files. It checks that a truncated copy fails verification before restoring the original pair to a new database and volume.
 

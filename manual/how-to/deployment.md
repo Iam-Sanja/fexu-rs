@@ -58,6 +58,16 @@ Use a disposable staging pool and a harmless job with a known handler. Disable a
 
 The [Docker test](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#worker-outage-drill) exercises the timeout and queue recovery with an in-memory notification. Repeat the rehearsal with the mount permissions and restart policy you plan to use.
 
+## Handle an interrupted order
+
+A lost HTTP response leaves the outcome uncertain. Before resubmitting, identify the operation using the application's order reference and check committed records. If payment, inventory or fulfillment systems were involved, reconcile their records as well.
+
+- If the order and all expected lines committed, resume from that order.
+- If rollback is confirmed and there are no outstanding external effects, submit once and verify the resulting order and lines.
+- If the result is partial or uncertain, pause retries and resolve the discrepancy. A working readiness endpoint cannot establish the outcome of an earlier request.
+
+The [Docker drill](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#interrupted-order-drill) covers a Myshop admin order interrupted before commit. For a storefront, also rehearse a lost response after commit using disposable data and sandbox integrations. Check that repeating the same operation cannot create a second charge or reservation.
+
 ## Restore the database and media together
 
 Use an isolated environment with a new database and an empty volume. Keep the original data intact until the restored application has passed verification.

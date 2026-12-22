@@ -44,6 +44,10 @@ The same registered application then speaks PostgreSQL. The handlers remain unch
 
 The [disposable Compose test](../deploy/README.md#worker-outage-drill) runs the worker and deployment CLI against the same PostgreSQL queue. It checks that web readiness stays healthy as evidence from a killed worker expires, then verifies a pending job completes after the worker is recreated. The isolated test has no external mail transport. Follow the [operator procedure](../manual/how-to/deployment.md#rehearse-worker-recovery) with the actual supervisor before rollout.
 
+## Interrupted orders
+
+The [Compose drill](../deploy/README.md#interrupted-order-drill) interrupts a Myshop admin form submission between the parent and child writes. CI checks the rollback, one deliberate retry and the recovered rows after restore. A separate [staging rehearsal](../manual/how-to/deployment.md#handle-an-interrupted-order) is still needed for a customer checkout that interacts with payment or inventory services.
+
 ## Database and media restore
 
 Container recreation checks persistence on the existing volume. The [Compose restore drill](../deploy/README.md#database-and-media-restore) starts the app against a new database and a separate volume. It verifies a private upload over HTTPS before and after the restore. For deployments with a storage ledger, also follow the [offline media recovery checks](../manual/topics/storage.md#offline-backup-and-restore-of-local-media) for quotas, cleanup state and retired IDs.
