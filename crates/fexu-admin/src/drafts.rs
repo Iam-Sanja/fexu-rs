@@ -1,7 +1,7 @@
 //! Short-lived, session-bound form and bulk-action drafts.
 
 use crate::audit::stored_uuid;
-use fexu_auth::ADMIN_DRAFTS;
+use fexu_auth::{AuthUser, ADMIN_DRAFTS};
 use fexu_core::FexuError;
 use fexu_db::driver::sea_query::{
     Alias, Expr, ExprTrait, PostgresQueryBuilder, Query, SqliteQueryBuilder,
@@ -155,7 +155,37 @@ pub async fn delete(
         .and_where(Expr::col(Alias::new("id")).eq(stored_uuid(backend, id)))
         .and_where(Expr::col(Alias::new("session_id")).eq(stored_uuid(backend, session_id)))
         .and_where(Expr::col(Alias::new("user_id")).eq(stored_uuid(backend, user_id)));
-    execute(db, backend, &query).await
+    execute(db, backend, &query).await.map(|_| ())
+}
+
+/// Claim a submitted form before writing any model rows. A failed save rolls
+/// back this deletion, while concurrent submissions compete for the same row.
+pub(crate) async fn consume_form(
+    tx: &fexu_db::driver::DatabaseTransaction,
+    id: Uuid,
+    user: &AuthUser,
+    model: &str,
+    record: Option<Uuid>,
+) -> Result<(), FexuError> {
+    let backend = tx.get_database_backend();
+    let mut query = Query::delete();
+    query
+        .from_table(Alias::new(ADMIN_DRAFTS))
+        .and_where(Expr::col(Alias::new("id")).eq(stored_uuid(backend, id)))
+        .and_where(Expr::col(Alias::new("session_id")).eq(stored_uuid(backend, user.session_id)))
+        .and_where(Expr::col(Alias::new("user_id")).eq(stored_uuid(backend, user.id)))
+        .and_where(Expr::col(Alias::new("model_key")).eq(model))
+        .and_where(Expr::col(Alias::new("purpose")).eq("form"))
+        .and_where(Expr::col(Alias::new("expires_at")).gte(unix_now()));
+    let column = Expr::col(Alias::new("record_id"));
+    query.and_where(match record {
+        Some(record) => column.eq(record.to_string()),
+        None => column.is_null(),
+    });
+    if execute(tx, backend, &query).await? != 1 {
+        return Err(FexuError::Validation("conflict.stale".into()));
+    }
+    Ok(())
 }
 
 async fn purge(db: &impl ConnectionTrait, session_id: Uuid) -> Result<(), FexuError> {
@@ -235,11 +265,11 @@ async fn execute(
     db: &impl ConnectionTrait,
     backend: DatabaseBackend,
     query: &impl fexu_db::driver::sea_query::QueryStatementWriter,
-) -> Result<(), FexuError> {
+) -> Result<u64, FexuError> {
     let (sql, values) = build(backend, query)?;
     db.execute(Statement::from_sql_and_values(backend, sql, values))
         .await
-        .map(|_| ())
+        .map(|result| result.rows_affected())
         .map_err(FexuError::database)
 }
 
@@ -261,7 +291,7 @@ fn build(
 mod tests {
     use super::*;
     use fexu_auth::{AuthConfig, AuthService};
-    use fexu_db::driver::DatabaseConnection;
+    use fexu_db::driver::{DatabaseConnection, TransactionTrait};
 
     async fn exercise_draft_lifecycle(db: &DatabaseConnection) {
         fexu_auth::apply_migrations(db).await.unwrap();
@@ -315,6 +345,10 @@ mod tests {
         .await
         .unwrap()
         .is_none());
+        let tx = db.begin().await.unwrap();
+        let bulk = consume_form(&tx, draft, &viewer, "items", None).await;
+        assert!(matches!(bulk, Err(FexuError::Validation(_))));
+        tx.rollback().await.unwrap();
         delete(db, draft, Uuid::new_v4(), user.id).await.unwrap();
         assert!(load(db, draft, viewer.session_id, user.id, "items", "bulk")
             .await
@@ -332,6 +366,41 @@ mod tests {
             .await
             .unwrap()
             .is_none());
+        let record = Uuid::new_v4();
+        let form = insert(
+            db,
+            viewer.session_id,
+            user.id,
+            "items",
+            Some(&record.to_string()),
+            "form",
+            &payload,
+        )
+        .await
+        .unwrap();
+        let tx = db.begin().await.unwrap();
+        for (model, target) in [
+            ("other", Some(record)),
+            ("items", None),
+            ("items", Some(Uuid::new_v4())),
+        ] {
+            let result = consume_form(&tx, form, &viewer, model, target).await;
+            assert!(matches!(result, Err(FexuError::Validation(_))));
+        }
+        consume_form(&tx, form, &viewer, "items", Some(record))
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        let tx = db.begin().await.unwrap();
+        consume_form(&tx, form, &viewer, "items", Some(record))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let tx = db.begin().await.unwrap();
+        let replay = consume_form(&tx, form, &viewer, "items", Some(record)).await;
+        assert!(matches!(replay, Err(FexuError::Validation(_))));
+        tx.rollback().await.unwrap();
+
         let mut ids = Vec::new();
         for _ in 0..MAX_PER_SESSION + 2 {
             ids.push(

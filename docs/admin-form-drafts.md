@@ -37,6 +37,12 @@ Excluded values are password fields, names containing `password`, `token`, `secr
 4. A validation error renders the submitted values and keeps the draft ID without setting `_use_draft`.
 5. A successful save deletes the draft. Cancel is a GET; the draft remains until expiration.
 
+## Retrying a save
+
+In the development workspace, the final HTML save checks a supplied `_draft` against the session, user, model, form purpose, record and expiry. Create drafts and edit drafts are distinct. A conditional delete must affect exactly one row inside the save transaction. The database rolls the deletion back with the parent, lines and audit entries on failure. Two requests cannot both commit the same draft.
+
+A stale or malformed draft on an otherwise valid submission returns HTTP 409. Inspect the saved data before starting over. A conflict can also mean the draft expired or belongs to a different operation. A new draft or a form without `_draft` is an independent submission. This mechanism covers final HTML model saves and leaves bulk actions, API clients and external payments unchanged.
+
 The final POST rechecks fields, relations and policies. A draft never grants permission to write.
 
 Code: `crates/fexu-admin/src/drafts.rs`, handler in `html.rs`. Test: `admin_v018_drafts_inlines_bulk_and_audit`.

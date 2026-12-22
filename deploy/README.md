@@ -51,12 +51,13 @@ The fixture bypasses normal enqueueing to isolate recovery. It never contacts SM
 
 The [Compose test](../scripts/test-deployment-compose.sh) uses the [HTTPS form probe](../scripts/deployment_order_probe.py) with the existing admin session and a fresh CSRF token. It uses only the disposable PostgreSQL database. No payment provider is involved.
 
-1. With both tables empty, hold a bounded PostgreSQL `SHARE` lock on `order_lines` and submit an order with two lines.
+1. With both tables empty, hold a bounded PostgreSQL `SHARE` lock on `order_lines` and submit an order with two lines using the draft returned by the add-row action.
 2. Check that the same backend holds the parent write lock on `orders` and is waiting for the fixture's lock on `order_lines`. The test fails if this state never occurs.
 3. Kill the app container and wait for the interrupted request, the lock holder and the database connection to finish. Verify both tables are empty before and after recreating the app.
-4. Submit once more. Require one order with the two expected products, quantities and unit prices. Check the same result after the paired restore.
+4. Send the original form again after rollback and discard the response before reading its status. Verify one order with the two expected products, quantities and prices.
+5. Replay that same form. Require HTTP 409 and unchanged order and line counts. Repeat the check after the paired restore.
 
-This tests an interruption before commit. An application can also commit and then lose the response. Follow the [operator guidance](../manual/how-to/deployment.md#handle-an-interrupted-order) before retrying an ambiguous request.
+This exercises one session-bound draft across rollback and loss of the successful response. Follow the [operator guidance](../manual/how-to/deployment.md#handle-an-interrupted-order) before retrying an ambiguous request.
 
 ## Database and media restore
 
