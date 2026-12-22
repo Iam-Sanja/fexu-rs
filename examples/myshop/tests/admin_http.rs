@@ -704,7 +704,20 @@ async fn sqlite_admin_security_crud_and_csrf_bootstrap() {
     assert_eq!(replay.status, 409);
     assert!(!replay.json.to_string().contains(&key));
     let root = session(&root_cookie, &root_csrf);
-    assert_eq!(create(root, &key, valid).await.unwrap().status, 201);
+    let other_actor = create(root.clone(), &key, valid).await.unwrap();
+    assert_eq!(other_actor.status, 201);
+
+    let category = |auth: String| {
+        call(
+            "POST",
+            "/admin/api/models/admin_categories/records".into(),
+            Some(r#"{"name":"Once"}"#.into()),
+            format!("{auth}Idempotency-Key: {key}\r\n"),
+        )
+    };
+    assert_eq!(category(staff()).await.unwrap().status, 403);
+    assert_eq!(category(root.clone()).await.unwrap().status, 201);
+    assert_eq!(category(root).await.unwrap().status, 409);
 
     server.abort();
 }
