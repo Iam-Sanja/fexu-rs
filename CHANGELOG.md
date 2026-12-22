@@ -2,7 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
-- Consume an admin form draft in the same transaction as the model and inline writes. A rollback preserves the draft. Reusing the same draft after commit returns HTTP 409. Submissions without a draft keep their previous behavior.
+- Protect new admin model forms against duplicate creates and accept an optional `Idempotency-Key` on the admin JSON create endpoint. Reusing the key for the same actor and model returns 409 while the audit entry exists. Keyed creates require audit update access.
+- Consume an admin form draft in the same transaction as the model and inline writes. A rollback preserves the draft. Reusing the same draft after commit returns HTTP 409.
 - Exercise an interrupted Myshop admin order in disposable Docker CI. Wait for a blocked line insert, kill the app, verify rollback and confirm a single resubmission survives database recovery with both line items.
 - Rehearse a paired PostgreSQL and local media restore in disposable Compose CI. Verify a damaged archive is rejected, source and destination file hashes match and the restored app enforces private downloads over HTTPS.
 - Exercise a real worker outage in disposable Compose CI. Check the four-minute heartbeat expiry, independent web readiness, processing of a waiting job after restart and cleanup on SIGTERM.

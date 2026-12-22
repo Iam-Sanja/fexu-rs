@@ -450,10 +450,22 @@ async fn the_order_form_adds_a_row_without_javascript_or_a_write() {
     assert!(Order::list(&db).await.unwrap().data.is_empty());
     let saved = submit(body.clone()).await.unwrap();
     assert_eq!(saved.status, 303);
-    let replay = submit(body).await.unwrap();
+    let replay = submit(body.clone()).await.unwrap();
     assert_eq!(replay.status, 409);
     assert_eq!(Order::list(&db).await.unwrap().data.len(), 1);
     assert_eq!(OrderLine::list(&db).await.unwrap().data.len(), 2);
+
+    let key = field_value(&page.body, "_create_key");
+    assert!(Uuid::parse_str(&key).is_ok());
+    let plain = body.replace(&format!("_draft={token}"), &format!("_create_key={key}"));
+    let invalid_body = plain.replace("quantity=2", "quantity=0");
+    let invalid = submit(invalid_body).await.unwrap();
+    assert_eq!(invalid.status, 422);
+    assert_eq!(field_value(&invalid.body, "_create_key"), key);
+    assert_eq!(submit(plain.clone()).await.unwrap().status, 303);
+    assert_eq!(submit(plain).await.unwrap().status, 409);
+    assert_eq!(Order::list(&db).await.unwrap().data.len(), 2);
+    assert_eq!(OrderLine::list(&db).await.unwrap().data.len(), 4);
     server.abort();
 }
 

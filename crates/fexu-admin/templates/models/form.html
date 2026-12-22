@@ -5,6 +5,7 @@
 <div class="record-main">
 <form class="card" method="post" action="{{ action }}" {% if uploads %}enctype="multipart/form-data"{% endif %} {% if existing %}data-track-dirty="record"{% endif %}>
 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+{% if create_key %}<input type="hidden" name="_create_key" value="{{ create_key }}">{% endif %}
 {% if draft %}<input type="hidden" name="_draft" value="{{ draft }}">{% endif %}
 {% if error_fields %}
 <div id="form-errors" class="field-error" role="alert" tabindex="-1">

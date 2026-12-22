@@ -6909,6 +6909,13 @@ async fn form_page(
     } else {
         (Vec::new(), String::new())
     };
+    let create_key = if id.is_none() && draft_id.is_empty() && custom_action.is_none() {
+        let posted = values.get("_create_key").and_then(Value::as_str);
+        let key = posted.and_then(audit::parse_create_key);
+        Some(key.unwrap_or_else(Uuid::new_v4))
+    } else {
+        None
+    };
     let action = custom_action.unwrap_or_else(|| match id {
         Some(id) => format!("/admin/models/{model_key}/{id}"),
         None => format!("/admin/models/{model_key}/new"),
@@ -6969,6 +6976,7 @@ async fn form_page(
             "action": action,
             "cancel": cancel,
             "draft": draft_id,
+            "create_key": create_key,
             "sections": sections,
             "inline_groups": inline_groups,
             "memberships": memberships,
@@ -7147,13 +7155,19 @@ async fn commit_model(
             audit_saved(&tx, user, model, "update", before.as_ref(), &after).await?;
             id
         } else {
-            let after = model.create_in(&tx, Value::Object(object), user).await?;
+            let body = Value::Object(object);
+            let after = match tail.create_key {
+                Some(key) => audit::create_once(&tx, model, user, body, key, None).await?,
+                None => model.create_in(&tx, body, user).await?,
+            };
             let saved = after
                 .get("id")
                 .and_then(Value::as_str)
                 .and_then(|value| Uuid::parse_str(value).ok())
                 .ok_or(FexuError::NotFound)?;
-            audit_saved(&tx, user, model, "create", None, &after).await?;
+            if tail.create_key.is_none() {
+                audit_saved(&tx, user, model, "create", None, &after).await?;
+            }
             saved
         };
         crate::compose::write_tail(&tx, model.meta().key, saved, tail).await?;
@@ -7673,7 +7687,15 @@ async fn save_form(
             return plain(StatusCode::CONFLICT, &text);
         }
     };
+    let create_key = match (id, form.get("_create_key")) {
+        (None, Some(value)) => match audit::parse_create_key(value) {
+            Some(key) => Some(key),
+            None => return plain(StatusCode::BAD_REQUEST, "Invalid form key"),
+        },
+        _ => None,
+    };
     let tail = crate::compose::SaveTail {
+        create_key,
         links: &links,
         files: &files,
         removals: &removal_refs,
@@ -8452,7 +8474,7 @@ fn payload(
             raw.insert(key.clone(), json!(value));
             continue;
         }
-        if key == "_draft" {
+        if key == "_draft" || key == "_create_key" {
             raw.insert(key.clone(), json!(value));
             continue;
         }
@@ -14292,6 +14314,7 @@ mod store_rollback_tests {
             files: std::slice::from_ref(&file),
             removals: &[],
             draft: None,
+            create_key: None,
         };
         fail_next_save();
         let failed = commit_model(&db, &user, &sheet, None, titled("Neu"), &tail).await;
@@ -14331,6 +14354,7 @@ mod store_rollback_tests {
                 files: std::slice::from_ref(&file),
                 removals: &[],
                 draft: None,
+                create_key: None,
             },
         )
         .await;

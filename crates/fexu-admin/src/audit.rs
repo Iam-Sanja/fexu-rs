@@ -1,12 +1,14 @@
 //! Change history. Audit entries are written in the same transaction as the change.
 
-use fexu_auth::ADMIN_AUDIT;
+use crate::registry::ManagedModel;
+use fexu_auth::{AuthUser, ADMIN_AUDIT};
 use fexu_core::{AdminFieldMeta, AdminModelMeta, FexuError};
 use fexu_db::driver::sea_query::{
-    Alias, ExprTrait, PostgresQueryBuilder, Query, SqliteQueryBuilder,
+    Alias, Expr, ExprTrait, OnConflict, PostgresQueryBuilder, Query, SqliteQueryBuilder,
 };
 use fexu_db::driver::{ConnectionTrait, DatabaseBackend, Statement, Value as DbValue};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -39,6 +41,14 @@ pub struct StoredEvent {
 }
 
 pub async fn insert(db: &impl ConnectionTrait, event: &Event) -> Result<(), FexuError> {
+    insert_event(db, event, None).await
+}
+
+async fn insert_event(
+    db: &impl ConnectionTrait,
+    event: &Event,
+    key: Option<Uuid>,
+) -> Result<(), FexuError> {
     if FAIL_NEXT.with(|flag| flag.replace(false)) {
         return Err(FexuError::database(std::io::Error::other(
             "audit write failed",
@@ -47,7 +57,7 @@ pub async fn insert(db: &impl ConnectionTrait, event: &Event) -> Result<(), Fexu
     let backend = db.get_database_backend();
     let mut query = Query::insert();
     let values = [
-        stored_uuid(backend, Uuid::new_v4()).into(),
+        stored_uuid(backend, key.unwrap_or_else(Uuid::new_v4)).into(),
         DbValue::from(unix_now()).into(),
         stored_uuid(backend, event.actor_id).into(),
         DbValue::from(clip(&event.model_key, 80)).into(),
@@ -74,7 +84,84 @@ pub async fn insert(db: &impl ConnectionTrait, event: &Event) -> Result<(), Fexu
             Alias::new("operation_id"),
         ])
         .values_panic(values);
-    execute(db, backend, &query).await
+    if key.is_some() {
+        query.on_conflict(OnConflict::column(Alias::new("id")).do_nothing().to_owned());
+    }
+    if execute(db, backend, &query).await? != 1 {
+        return Err(FexuError::Validation("conflict.stale".into()));
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_create_key(value: &str) -> Option<Uuid> {
+    let key = Uuid::parse_str(value).ok()?;
+    if key.get_version_num() != 4 || key.get_variant() != uuid::Variant::RFC4122 {
+        return None;
+    }
+    (key.to_string() == value).then_some(key)
+}
+
+// The format is persistent. Scope keys to one actor and model across sessions.
+// Use a v8 UUID so keyed claims are distinct from ordinary random v4 audit IDs.
+fn create_event_id(actor: Uuid, model: &str, key: Uuid) -> Uuid {
+    let digest = Sha256::new()
+        .chain_update(b"fexu.admin.create.v1\0")
+        .chain_update(actor.as_bytes())
+        .chain_update(key.as_bytes())
+        .chain_update(model.as_bytes())
+        .finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Uuid::from_bytes(bytes)
+}
+
+/// Reserve the audit primary key before the model write. Only this transaction
+/// can see the pending row. Failure of any subsequent write releases the key.
+pub(crate) async fn create_once(
+    tx: &fexu_db::driver::DatabaseTransaction,
+    model: &dyn ManagedModel,
+    user: &AuthUser,
+    body: Value,
+    key: Uuid,
+    operation_id: Option<Uuid>,
+) -> Result<Value, FexuError> {
+    let meta = model.meta();
+    let id = create_event_id(user.id, meta.key, key);
+    let event = Event {
+        actor_id: user.id,
+        model_key: meta.key.to_owned(),
+        record_id: String::new(),
+        action: "create".into(),
+        outcome: "pending".into(),
+        summary: String::new(),
+        operation_id,
+    };
+    insert_event(tx, &event, Some(id)).await?;
+    let created = model.create_in(tx, body, user).await?;
+    let record = created
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or(FexuError::NotFound)?;
+    let summary = if operation_id.is_some() {
+        String::new()
+    } else {
+        change_summary(meta, None, Some(&created))
+    };
+    let backend = tx.get_database_backend();
+    let mut update = Query::update();
+    update
+        .table(Alias::new(ADMIN_AUDIT))
+        .value(Alias::new("record_id"), clip(record, 80))
+        .value(Alias::new("summary"), clip(&summary, 1500))
+        .value(Alias::new("outcome"), "ok")
+        .and_where(Expr::col(Alias::new("id")).eq(stored_uuid(backend, id)))
+        .and_where(Expr::col(Alias::new("outcome")).eq("pending"));
+    if execute(tx, backend, &update).await? != 1 {
+        return Err(FexuError::Validation("conflict.stale".into()));
+    }
+    Ok(created)
 }
 
 pub async fn page(
@@ -297,11 +384,11 @@ async fn execute(
     db: &impl ConnectionTrait,
     backend: DatabaseBackend,
     query: &impl fexu_db::driver::sea_query::QueryStatementWriter,
-) -> Result<(), FexuError> {
+) -> Result<u64, FexuError> {
     let (sql, values) = build(backend, query)?;
     db.execute(Statement::from_sql_and_values(backend, sql, values))
         .await
-        .map(|_| ())
+        .map(|result| result.rows_affected())
         .map_err(FexuError::database)
 }
 

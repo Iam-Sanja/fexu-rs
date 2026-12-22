@@ -1,6 +1,7 @@
 //! Admin-HTTP. Sitzung, Staff-Flag, Modellrecht und CSRF kommen aus fexu-auth.
 
 use crate::assets;
+use crate::audit;
 use crate::registry::{redact, sensitive, AdminRegistry, ManagedModel};
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
@@ -10,7 +11,7 @@ use fexu_auth::{AppState, AuthError, AuthService, AuthUser};
 use fexu_core::{
     problem_json, AdminFieldMeta, AdminModelMeta, ColumnKind, ColumnSpec, FexuError, QueryScope,
 };
-use fexu_db::driver::Value as DbValue;
+use fexu_db::driver::{TransactionTrait, Value as DbValue};
 use fexu_db::DeleteOutcome;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -307,7 +308,26 @@ async fn create_record(
     if let Err(message) = reject_locked(registry.field_slice(model.meta()), object, true) {
         return failure(StatusCode::UNPROCESSABLE_ENTITY, &message);
     }
-    match model.create(&state.db, body, &user).await {
+    let supplied = headers.get_all("idempotency-key");
+    let mut keys = supplied.iter();
+    let result = if let Some(header) = keys.next() {
+        let key = header.to_str().ok().and_then(audit::parse_create_key);
+        let Some(key) = key.filter(|_| keys.next().is_none()) else {
+            return failure(StatusCode::BAD_REQUEST, "Invalid Idempotency-Key");
+        };
+        let tx = match state.db.begin().await {
+            Ok(tx) => tx,
+            Err(error) => return fexu_failure(FexuError::database(error)),
+        };
+        let result = audit::create_once(&tx, model.as_ref(), &user, body, key, None).await;
+        fexu_db::conclude(tx, result, FexuError::database).await
+    } else {
+        model.create(&state.db, body, &user).await
+    };
+    match result {
+        Err(FexuError::Validation(message)) if message == "conflict.stale" => {
+            failure(StatusCode::CONFLICT, "Create request already submitted")
+        }
         Ok(mut created) => {
             redact(model.meta(), &mut created);
             (StatusCode::CREATED, Json(created)).into_response()

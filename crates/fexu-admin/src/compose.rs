@@ -40,6 +40,7 @@ pub(crate) struct SaveTail<'a> {
     /// Field names whose blob is removed in this transaction. A new file for the same field is saved afterwards.
     pub removals: &'a [&'a str],
     pub draft: Option<Uuid>,
+    pub create_key: Option<Uuid>,
 }
 
 pub async fn groups(
@@ -148,6 +149,7 @@ pub async fn save(
             files: &[],
             removals: &[],
             draft: None,
+            create_key: None,
         },
     )
     .await
@@ -186,7 +188,7 @@ where
             auth,
             user,
             parent,
-            &child_of,
+            tail.create_key,
             &tx,
             id,
             parent_body.clone(),
@@ -287,7 +289,7 @@ async fn apply(
     auth: &AuthService,
     user: &AuthUser,
     parent: &dyn ManagedModel,
-    _child_of: &impl Fn(&str) -> Option<std::sync::Arc<dyn ManagedModel>>,
+    create_key: Option<Uuid>,
     tx: &DatabaseTransaction,
     id: Option<Uuid>,
     parent_body: Map<String, Value>,
@@ -334,9 +336,11 @@ async fn apply(
             .await?;
         id
     } else {
-        let created = parent
-            .create_in(tx, Value::Object(parent_body), user)
-            .await?;
+        let body = Value::Object(parent_body);
+        let created = match create_key {
+            Some(key) => audit::create_once(tx, parent, user, body, key, Some(operation)).await?,
+            None => parent.create_in(tx, body, user).await?,
+        };
         created
             .get("id")
             .and_then(Value::as_str)
@@ -427,15 +431,10 @@ async fn apply(
             }
         }
     }
-    audit_parent(
-        parent,
-        tx,
-        user,
-        &saved,
-        operation,
-        if creating { "create" } else { "update" },
-    )
-    .await?;
+    if !creating || create_key.is_none() {
+        let action = if creating { "create" } else { "update" };
+        audit_parent(parent, tx, user, &saved, operation, action).await?;
+    }
     Ok(saved)
 }
 
@@ -911,7 +910,7 @@ fn redisplay(
     for (key, value) in form {
         if key.starts_with("inline_")
             || key.starts_with("extra_")
-            || matches!(key.as_str(), "basis" | "_draft")
+            || matches!(key.as_str(), "basis" | "_draft" | "_create_key")
         {
             values.insert(key.clone(), Value::String(value.clone()));
         }
