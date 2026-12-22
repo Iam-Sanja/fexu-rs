@@ -346,7 +346,8 @@ mod tests {
         .unwrap()
         .is_none());
         let tx = db.begin().await.unwrap();
-        assert!(consume_form(&tx, draft, &viewer, "items", None).await.is_err());
+        let bulk = consume_form(&tx, draft, &viewer, "items", None).await;
+        assert!(matches!(bulk, Err(FexuError::Validation(_))));
         tx.rollback().await.unwrap();
         delete(db, draft, Uuid::new_v4(), user.id).await.unwrap();
         assert!(load(db, draft, viewer.session_id, user.id, "items", "bulk")
