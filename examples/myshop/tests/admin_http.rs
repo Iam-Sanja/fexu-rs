@@ -691,7 +691,10 @@ async fn sqlite_admin_security_crud_and_csrf_bootstrap() {
     let bad = create(staff(), "invalid", valid).await.unwrap();
     assert_eq!(bad.status, 400);
     let duplicate = format!("{key}\r\nIdempotency-Key: {key}");
-    assert_eq!(create(staff(), &duplicate, valid).await.unwrap().status, 400);
+    assert_eq!(
+        create(staff(), &duplicate, valid).await.unwrap().status,
+        400
+    );
     let forged = session(&staff_cookie, "invalid");
     assert_eq!(create(forged, &key, valid).await.unwrap().status, 403);
     assert_eq!(create(staff(), &key, "{}").await.unwrap().status, 422);
