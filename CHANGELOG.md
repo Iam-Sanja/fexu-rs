@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Test authenticated writes with proxy trust enabled and disabled. Host and forwarding headers cannot grant a browser origin, override an explicit Origin through Referer or replace CSRF validation.
+
 - Exercise native admin login and category creation through the Compose HTTPS proxy in Chromium. Verify Secure and HttpOnly session flags, reject a different origin port and check the resulting row count in PostgreSQL.
 
 - Run the Chromium admin relation suite on disposable PostgreSQL 16 as well as SQLite. Verify the saved item and shelf in PostgreSQL after retrying a create.

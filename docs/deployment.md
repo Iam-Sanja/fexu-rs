@@ -40,6 +40,27 @@ cargo run -p myshop
 
 The same registered application then speaks PostgreSQL. The handlers remain unchanged. Docker is an optional tool for this server, not the prerequisite for Fexu.
 
+## Proxy trust and public origins
+
+For cookie-authenticated writes with Secure cookies, configure the exact HTTPS origin, including any non-default port. The [auth regression](../crates/fexu-auth/src/sqlite_tests.rs) verifies the following decisions using an issued session and CSRF token. Run it from the workspace root with
+
+```bash
+cargo test --locked -p fexu-auth --lib sqlite_tests::proxy_peer_trust_never_expands_browser_origins -- --exact
+```
+
+| Request or setting | Expected result |
+| --- | --- |
+| Listed peer with proxy trust enabled | The forwarded client address supplies the login rate-limit key. |
+| Unlisted peer or proxy trust disabled | The immediate peer supplies that key. |
+| Foreign Origin with matching Host or forwarded host | Reject the origin even if the proxy is trusted. |
+| Allowed host with the required public port omitted | Reject the origin. |
+| Neither Origin nor Referer, with forwarding headers present | Reject the write. |
+| Allowed Referer without Origin | Accept the Referer origin with a valid session and CSRF token. |
+| Explicit foreign Origin and allowed Referer | Reject the origin. |
+| Exact allowed Origin without a CSRF token | Reject the write at the CSRF check. |
+
+The test exercises the authentication service directly. Configure accepted hostnames at the proxy separately. See the [staging checklist](../manual/how-to/deployment.md#check-the-proxy-settings).
+
 ## Browser checks through Caddy
 
 The [HTTPS browser check](../deploy/README.md#https-browser-check) runs native admin forms through the Compose proxy. It checks the origin port independently of the session and CSRF proof, then counts matching records with the runtime database role. Follow the [operator checklist](../manual/how-to/deployment.md#verify-the-public-origin-in-a-browser) for a staging deployment. Direct LAN HTTP and Nginx Proxy Manager require separate verification.

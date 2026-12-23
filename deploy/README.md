@@ -198,8 +198,6 @@ configuration inspection alone.
 | Missing or incorrect CSRF token | Cookie-authenticated writes remain rejected. |
 | App not reachable or database unavailable | Distinguish process failure from `/readyz` database failure; do not claim readiness from `/healthz` alone. |
 
-The NPM integration, real-browser origin headers, direct LAN HTTP and
-live HTTPS scenarios have **not** been verified by this documentation
-change. Their observed results, including the chosen origin and proxy
-configuration (but **not** secrets or cookies), are still required to
-finish issue #78.
+The [Chromium drill](#https-browser-check) verifies the HTTPS origin port through Caddy. The [auth policy test](../docs/deployment.md#proxy-trust-and-public-origins) checks how the application handles host and forwarding headers. These tests run separately so proxy header rewriting cannot hide a change in the application policy.
+
+Direct LAN HTTP and a staging Nginx Proxy Manager deployment remain open for #78. Record the browser origin, proxy configuration and observed results without recording cookies or secrets.
