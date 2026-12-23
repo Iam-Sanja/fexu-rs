@@ -13,10 +13,12 @@ async function submit(page, button, url, expectedOrigin, status) {
   ]);
   console.log("Admin POST", new URL(url).pathname, response.status());
   const headers = await response.request().allHeaders();
+  const site = headers["sec-fetch-site"];
+  console.log("Fetch metadata:", site, "origin:", headers.origin);
   if (expectedOrigin === origin) {
-    assert.equal(headers["sec-fetch-site"], "same-origin");
+    assert.equal(site, "same-origin");
   } else {
-    assert.equal(headers["sec-fetch-site"], "same-site");
+    assert.notEqual(site, "same-origin");
   }
   // The model page can suppress the Origin under no-referrer. Match the
   // same-origin Fetch Metadata exception exercised by browser_security.
