@@ -262,6 +262,43 @@ printf '%s\n' "$applied_plan"
 grep -Fxq 'pending: none' <<<"$applied_plan"
 "$new_cli" check
 
+# A clean plan must also be safe to execute again. Compare logical state
+# because SQLite can change page metadata without changing schema or rows.
+applied_snapshot() {
+  if [[ "$backend" == "postgres" ]]; then
+    database_snapshot
+  else
+    python3 - "$db" <<'PY' | sha256sum
+from pathlib import Path
+import sqlite3
+import sys
+
+db = sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True)
+try:
+    for statement in db.iterdump():
+        print(statement)
+finally:
+    db.close()
+PY
+  fi
+}
+
+if [[ "$baseline" == "0.2.0" ]]; then
+  before_repeat=$(applied_snapshot)
+  before_files=$(sha256sum apps/catalog/migrations/*.json)
+  "$new_cli" migrate up
+  after_repeat=$(applied_snapshot)
+  after_files=$(sha256sum apps/catalog/migrations/*.json)
+  if [[ "$before_repeat" != "$after_repeat" || "$before_files" != "$after_files" ]]; then
+    echo "Repeated migrate up changed the $backend database or catalog migrations" >&2
+    exit 1
+  fi
+  repeat_plan=$("$new_cli" migrate plan)
+  printf '%s\n' "$repeat_plan"
+  grep -Fxq 'pending: none' <<<"$repeat_plan"
+  echo "PASS: repeated migrate up preserved the $backend API fixture"
+fi
+
 sha256sum --check <<<"$historical_migration"
 if [[ "$backend" == "postgres" ]]; then
   [[ "$(pg_sql "SELECT name FROM products WHERE id = '00000000-0000-0000-0000-0000000007ea'")" == "published-api-row" ]]

@@ -43,6 +43,10 @@ Both Fexu checks are read-only. `upgrade --check` can report a nonzero exit code
 
 After reviewing the plan and confirming that backup restoration works, run `fexu migrate up` only in the isolated copy. Verify that old records and migration history remain intact. For a fullstack project, test fresh login, an existing session, roles and admin access. Verify your actual upload reads, writes and recovery separately. To roll back a schema change in the rehearsal, restore the matching pre-upgrade data and media before restarting the old binary; replacing only the binary is not a database rollback.
 
+### Check a second migration run
+
+On the isolated API project, run `fexu migrate plan` after the upgrade. If it reports `pending: none` and no drift, save a logical database dump and the checksums of the app migration files. Keep other writers stopped. Run `fexu migrate up` again, then repeat the plan and compare the files and dumps. Ignore random PostgreSQL dump guard tokens when comparing. If the schema, records, migration history or files changed, stop the rehearsal and investigate before proceeding.
+
 ## What CI has verified
 
 - [PR #364](https://github.com/Iam-Sanja/fexu-rs/pull/364) and [PR #365](https://github.com/Iam-Sanja/fexu-rs/pull/365) exercised the published 0.2.0 **API** template on SQLite and PostgreSQL. Read-only planning preserved the fixture, and a new migration retained the original row and migration.
