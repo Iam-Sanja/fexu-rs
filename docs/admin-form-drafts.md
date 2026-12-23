@@ -53,6 +53,19 @@ Code: `crates/fexu-admin/src/drafts.rs`, handler in `html.rs`. Test: `admin_v018
 
 ## Keyboard retry in Chromium
 
-The [admin relations suite](../tests/browser/admin-relations.spec.js) runs against the disposable SQLite fixture at a 390 × 844 viewport with JavaScript disabled. It submits a short item name, checks focus on the alert, then uses Tab and Enter to follow the error link. Both the shelf selection and create key must survive validation.
+CI runs the [admin relations suite](../tests/browser/admin-relations.spec.js) on SQLite and PostgreSQL 16. The keyboard case uses a 390 × 844 viewport with JavaScript disabled. It submits a short item name, checks focus on the alert, then uses Tab and Enter to follow the error link. Both the shelf selection and create key must survive validation.
 
 Playwright forwards the corrected POST once and checks that the server returned 303. It substitutes 204 for that redirect so Chromium keeps the original form open. Pressing Enter again must return 409. Searching for the generated name must find exactly one item. The 204 is a test simulation. This check covers keyboard navigation and accessible link text. Screen-reader output and physical mobile devices require separate testing.
+
+### Run the PostgreSQL browser check
+
+From the repository root with Rust, Node.js, Docker, curl and OpenSSL installed, run
+
+```bash
+(cd tests/browser && npm ci && npx playwright install chromium)
+bash scripts/test-admin-browser-postgres.sh
+```
+
+The [script](../scripts/test-admin-browser-postgres.sh) starts a fresh PostgreSQL container on a random loopback port and the admin fixture on `127.0.0.1:4175`. It supplies its own database URL. Leave that port free. Only the Playwright `admin-relations` project runs in this step. It covers scoped pickers, relations, invalid input, inlines, bulk permissions and the keyboard retry. A final SQL check requires exactly one retry item linked to Regal 01. The script stops the server and removes its container and anonymous volume on exit.
+
+This is local HTTP coverage. A reverse proxy, real screen reader and mobile hardware require separate checks.
