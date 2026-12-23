@@ -63,7 +63,9 @@ The test exercises the authentication service directly. Configure accepted hostn
 
 ## Browser checks through Caddy
 
-The [HTTPS browser check](../deploy/README.md#https-browser-check) runs native admin forms through the Compose proxy. It checks the origin port independently of the session and CSRF proof, then counts matching records with the runtime database role. Follow the [operator checklist](../manual/how-to/deployment.md#verify-the-public-origin-in-a-browser) for a staging deployment. Direct LAN HTTP and Nginx Proxy Manager require separate verification.
+The [HTTPS browser check](../deploy/README.md#https-browser-check) runs native admin forms through the Compose proxy. It checks the origin port independently of the session and CSRF proof, then counts matching records with the runtime database role. Follow the [operator checklist](../manual/how-to/deployment.md#verify-the-public-origin-in-a-browser) for a staging deployment. The [direct HTTP check](../deploy/README.md#direct-http-on-a-virtual-lan) uses a separate server on a virtual LAN. Physical networks and Nginx Proxy Manager require site-specific verification.
+
+When Secure session cookies are disabled, native admin model forms use `Referrer-Policy: same-origin` like the login page. This preserves the Origin on same-origin POSTs even when an insecure browser context omits Fetch Metadata. Same-origin requests can include the referring URL. Cross-origin requests receive no referrer. The origin allowlist and CSRF requirements are unchanged.
 
 ## Worker outage drill
 

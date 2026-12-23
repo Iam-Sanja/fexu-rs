@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Use `Referrer-Policy: same-origin` on admin model forms when session cookies are configured without Secure. Test native login, wrong-port rejection and saving across an isolated HTTP bridge with Chromium. The Caddy HTTPS test still requires Secure cookies.
+
 - Test authenticated writes with proxy trust enabled and disabled. Host and forwarding headers cannot grant a browser origin, override an explicit Origin through Referer or replace CSRF validation.
 
 - Exercise native admin login and category creation through the Compose HTTPS proxy in Chromium. Verify Secure and HttpOnly session flags, reject a different origin port and check the resulting row count in PostgreSQL.
