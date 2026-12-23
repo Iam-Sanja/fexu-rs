@@ -81,6 +81,14 @@ Use an isolated environment with a new database and an empty volume. Keep the or
 
 If a check fails, keep writers stopped and retain the original snapshot. Record the failure and retry with fresh targets. The [Compose exercise](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#database-and-media-restore) uses disposable data. Repeat the checks with your own backup system and permissions.
 
+## Verify the public origin in a browser
+
+Use a fresh browser profile on an isolated staging system. Open the public HTTPS address through the proxy, sign in and check the session cookie flags in developer tools. Confirm that `Secure` and `HttpOnly` are set. Save one disposable record and verify that the redirect stays on the public origin. Check the saved record before retrying.
+
+In Nginx Proxy Manager, use the public hostname and the external HTTPS port when configuring the application origin. The upstream address and port belong to the proxy connection. If a form returns 403, compare the browser's Origin header with the configured scheme, host and port before changing the allowlist. Keep CSRF checks enabled. If a browser sends `Origin: null` under `no-referrer`, check for `Sec-Fetch-Site: same-origin`. Never add `null` to the origin allowlist.
+
+The [Compose browser check](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#https-browser-check) uses Caddy on localhost. Repeat the checks on your own staging proxy before rollout.
+
 ## Deployment checklist
 
 - Provide `DATABASE_URL` through a protected secret rather than a committed file.

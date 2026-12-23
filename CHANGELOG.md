@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise native admin login and category creation through the Compose HTTPS proxy in Chromium. Verify Secure and HttpOnly session flags, reject a different origin port and check the resulting row count in PostgreSQL.
+
 - Run the Chromium admin relation suite on disposable PostgreSQL 16 as well as SQLite. Verify the saved item and shelf in PostgreSQL after retrying a create.
 - Test keyboard recovery in Chromium after a validation error and a withheld redirect. A repeated save must leave one item in the admin list.
 - Protect new admin model forms against duplicate creates and accept an optional `Idempotency-Key` on the admin JSON create endpoint. Reusing the key for the same actor and model returns 409 while the audit entry exists. Keyed creates require audit update access.

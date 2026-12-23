@@ -34,6 +34,21 @@ origins, and they do not weaken the CSRF check.
 
 The deployment CI scripts exercise a randomly named disposable Compose project, trusted local TLS, runtime role permissions, database outage, graceful app exit and session/volume persistence, plus a separate actual PostgreSQL dump/restore drill. Their results must be checked before claiming acceptance. These are HTTP client tests, not a live NPM or LAN browser test.
 
+## HTTPS browser check
+
+The Docker CI job enables a [Chromium test](../tests/browser/deployment-admin.cjs) inside the same disposable Compose stack as the worker drill. For a local run, use the prerequisites below plus Node.js 22, npm and `certutil` (Ubuntu package `libnss3-tools`). From the repository root run
+
+```bash
+(cd tests/browser && npm ci && npx playwright install --with-deps chromium)
+FEXU_TEST_HTTPS_BROWSER=1 bash scripts/test-deployment-compose.sh
+```
+
+The script imports the stack's Caddy CA into a temporary NSS database for Chromium. Certificate verification stays enabled. The exit trap removes the temporary browser home. The default local shell run omits Chromium.
+
+1. Sign in at `https://localhost:8443/admin/login` without JavaScript and verify the Secure and HttpOnly session cookie.
+2. Submit the category form from a page served in memory at `https://localhost:9443`. Chromium sends the session cookie and the test supplies valid form proofs. Expect 403. No second port is published.
+3. Submit the original form through Caddy on port 8443. Require `Sec-Fetch-Site: same-origin`. Under `no-referrer`, Chromium can send `Origin: null` for this POST. The check permits that value only with same-origin fetch metadata on the model form. Expect 303, a redirect on the same origin and one matching category in PostgreSQL.
+
 ## Worker outage drill
 
 Run `bash scripts/test-deployment-compose.sh` from the repository root on a disposable Linux host with Docker Compose v2.23.1 or later, Bash, Python 3, curl and port 8443 free. The script builds the image and creates a randomly named project. Its exit trap removes the test containers, volumes and image tag.
