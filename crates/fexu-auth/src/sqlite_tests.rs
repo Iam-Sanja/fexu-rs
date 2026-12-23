@@ -314,6 +314,78 @@ async fn login_rate_limit_and_proxy_header() {
 }
 
 #[tokio::test]
+async fn proxy_peer_trust_never_expands_browser_origins() {
+    use axum::http::{HeaderMap, Method};
+
+    let mut config = AuthConfig::development();
+    config.allowed_origins = vec!["https://shop.example.test:8443".into()];
+    config.cookie_secure = true;
+    config.trusted_proxies = vec!["192.0.2.1".into()];
+    let auth = service(config.clone()).await;
+    let password = ephemeral_password();
+    let email = "origin-policy@example.test";
+    auth.create_user(email, &password, false, false)
+        .await
+        .expect("origin policy user");
+    let issued = auth.login(email, &password, "192.0.2.1").await.unwrap();
+    let cookie = format!("{}={}", config.cookie_name, issued.token);
+
+    for trust in [false, true] {
+        config.trust_proxy = trust;
+        let auth = AuthService::new(auth.database().clone(), config.clone());
+        let mut headers = HeaderMap::new();
+        headers.insert("cookie", cookie.parse().unwrap());
+        headers.insert("x-csrf-token", issued.csrf_token.parse().unwrap());
+        headers.insert("x-forwarded-for", "192.0.2.9".parse().unwrap());
+        let expected = if trust { "192.0.2.9" } else { "192.0.2.1" };
+        assert_eq!(auth.client_key(&headers, "192.0.2.1"), expected);
+        assert_eq!(auth.client_key(&headers, "192.0.2.2"), "192.0.2.2");
+
+        let proxy_headers = [
+            ("host", "other.example.test"),
+            ("x-forwarded-host", "other.example.test"),
+            ("forwarded", "host=other.example.test;proto=https"),
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-port", "443"),
+        ];
+        for (name, value) in proxy_headers {
+            let mut single = headers.clone();
+            single.insert(name, value.parse().unwrap());
+            let foreign = "https://other.example.test";
+            single.insert("origin", foreign.parse().unwrap());
+            let result = auth.authenticate(&single, &Method::POST).await;
+            assert!(matches!(result, Err(AuthError::OriginRejected)), "{name}");
+        }
+
+        for (name, value) in proxy_headers {
+            headers.insert(name, value.parse().unwrap());
+        }
+        // The configured public origin requires its explicit port.
+        headers.insert("origin", "https://shop.example.test".parse().unwrap());
+        let result = auth.authenticate(&headers, &Method::POST).await;
+        assert!(matches!(result, Err(AuthError::OriginRejected)));
+        headers.remove("origin");
+        let result = auth.authenticate(&headers, &Method::POST).await;
+        assert!(matches!(result, Err(AuthError::OriginRejected)));
+        let referer = "https://shop.example.test:8443/admin";
+        headers.insert("referer", referer.parse().unwrap());
+        auth.authenticate(&headers, &Method::POST).await.unwrap();
+
+        // A valid Referer cannot override an explicit foreign Origin.
+        headers.insert("origin", "https://other.example.test".parse().unwrap());
+        let result = auth.authenticate(&headers, &Method::POST).await;
+        assert!(matches!(result, Err(AuthError::OriginRejected)));
+
+        headers.remove("referer");
+        headers.insert("origin", config.allowed_origins[0].parse().unwrap());
+        auth.authenticate(&headers, &Method::POST).await.unwrap();
+        headers.remove("x-csrf-token");
+        let result = auth.authenticate(&headers, &Method::POST).await;
+        assert!(matches!(result, Err(AuthError::CsrfRejected)));
+    }
+}
+
+#[tokio::test]
 async fn forwarded_headers_do_not_become_trusted_origins() {
     let mut config = AuthConfig::development();
     config.allowed_origins = vec!["https://app.example.test".to_owned()];

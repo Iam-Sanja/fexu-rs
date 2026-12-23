@@ -87,6 +87,12 @@ Use a fresh browser profile on an isolated staging system. Open the public HTTPS
 
 In Nginx Proxy Manager, use the public hostname and the external HTTPS port when configuring the application origin. The upstream address and port belong to the proxy connection. If a form returns 403, compare the browser's Origin header with the configured scheme, host and port before changing the allowlist. Keep CSRF checks enabled. If a browser sends `Origin: null` under `no-referrer`, check for `Sec-Fetch-Site: same-origin`. Never add `null` to the origin allowlist.
 
+### Check the proxy settings
+
+For example, if the browser opens `https://shop.example.test:8443`, include that exact origin in `FEXU_ALLOWED_ORIGINS`. The upstream might be `app:8080`. Keep that internal address out of the public origin list. Omitting `:8443` identifies a different origin.
+
+If multiple clients share a login rate limit, check which immediate peer the application sees. Only enable `FEXU_TRUST_PROXY` when you control that peer and it replaces untrusted client address headers. List the peer explicitly in `FEXU_TRUSTED_PROXIES`. Changing this setting cannot fix a rejected browser origin.
+
 The [Compose browser check](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#https-browser-check) uses Caddy on localhost. Repeat the checks on your own staging proxy before rollout.
 
 ## Deployment checklist
