@@ -157,6 +157,16 @@ finally:
 PY
 fi
 
+check_api_http() {
+  echo "Testing $1 API on $backend"
+  cargo build --quiet
+  python3 "$repo/scripts/check_api_upgrade_http.py"
+}
+
+if [[ "$baseline" == "0.2.0" ]]; then
+  check_api_http "published 0.2.0"
+fi
+
 # The generated project must initially resolve the *published* Fexu library.
 # Rewrite only its own dependency to the current checkout; don't edit a real
 # application, patch crates.io, or install/publish any release candidate.
@@ -337,6 +347,10 @@ try:
 finally:
     connection.close()
 PY
+fi
+
+if [[ "$baseline" == "0.2.0" ]]; then
+  check_api_http "upgraded"
 fi
 
 echo "PASS: published fexu-cli $baseline API project upgraded with current Fexu, migrations and data intact ($backend)"

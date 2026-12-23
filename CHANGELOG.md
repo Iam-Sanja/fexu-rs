@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Exercise the generated API ping route before and after the 0.2.0 source upgrade on SQLite and PostgreSQL.
+
 - Check that rerunning migrations after a 0.2.0 API project upgrade preserves the schema, rows, migration history and catalog migration files on SQLite and PostgreSQL.
 
 - Use `Referrer-Policy: same-origin` on admin model forms when session cookies are configured without Secure. Test native login, wrong-port rejection and saving across an isolated HTTP bridge with Chromium. The Caddy HTTPS test still requires Secure cookies.

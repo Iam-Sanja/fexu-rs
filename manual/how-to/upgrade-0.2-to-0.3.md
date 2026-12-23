@@ -11,6 +11,16 @@ If you still use 0.1.2, see the [0.1.2 → 0.2.0 guide](upgrade-0.1.2-to-0.2.md)
 2. Take and verify backups of the database, applied migration files, uploads, and configuration. Preserve the session and CSRF secrets in the isolated copy when testing existing logins. Do not copy production credentials to a shared test environment.
 3. Use a disposable database and separate media storage. Check the actual database URL, media root or bucket, and public origin before starting the copy. Never use your production database or bucket for this procedure.
 
+### Compare the running API before and after the upgrade
+
+For a project with the original API ping route, start the working 0.2.0 application (see the resolver fix below if needed) on the isolated database and run the following command using its configured port. Stop the process before switching dependencies. After migrating, rebuild the application, start it again and repeat the request.
+
+```sh
+curl -i http://127.0.0.1:3000/api/v1/ping
+```
+
+Expect HTTP 200 and a JSON object with `"ok": true` both times. Check a database-backed route separately to verify that the application can read your records.
+
 ## Build against matching Fexu source
 
 Build the candidate CLI from the same **recorded commit** as the candidate library. For example, from the Fexu checkout:
