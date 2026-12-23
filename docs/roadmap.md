@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated 2026-12-22. Reviewed baseline `0494e1b`.** Fexu remains experimental. Milestones describe scope and carry no release date or production guarantee.
+**Updated 2026-12-23. Reviewed baseline `4828396`.** Fexu remains experimental. Milestones describe scope and carry no release date or production guarantee.
 
 ## Current releases and version policy
 
@@ -55,9 +55,9 @@ See the [0.3.0 acceptance plan](release-candidate-0.3.md) for release gates.
 
 Each workstream needs its own API, security and multi-backend review. The release gates are operations (#94), cross-backend acceptance (#93), and upgrade acceptance from published 0.2.0 (#92), including separate API-template migration coverage on SQLite and PostgreSQL. Prioritize local/S3 storage, worker reliability, optional shared cache, OIDC with its mandatory security tests, a minimal reusable-app contract and English-first locale foundations. Defer general multilingual stored records ([#193](https://github.com/Iam-Sanja/fexu-rs/issues/193); the [Northline pilot](record-content-translations.md) verifies companion storage and explicit fallback in the opt-in Board example, not an admin editor), broader ORM/admin API expansion and optional distributed auth limiting (#175) to v0.4.0; comparative benchmarks (#95) target v0.5.0. These are planning targets, not shipped features. See [issue backlog](https://github.com/Iam-Sanja/fexu-rs/issues) and [milestones](https://github.com/Iam-Sanja/fexu-rs/milestones). **v0.3.0 is not automatically production-certified.** Unmet commitments can be deferred explicitly or block that release after maintainers reassess scope.
 
-### Milestone review on 2026-12-22
+### Milestone review on 2026-12-23
 
-After #454 merged, 19 issues remained open. [#455](https://github.com/Iam-Sanja/fexu-rs/pull/455) is assigned to v0.3.0. It advances #94, #93 and #80. Staging recovery, the full test matrix and accessible admin workflows remain open. Counts exclude pull requests.
+After [#455](https://github.com/Iam-Sanja/fexu-rs/pull/455) merged, 19 issues remained open. The next v0.3.0 check for #80 and #93 covers [keyboard correction and retry](admin-form-drafts.md#keyboard-retry-in-chromium) in Chromium. Screen-reader testing, the wider browser matrix and staging recovery (#94) remain open. Counts exclude pull requests.
 
 | Milestone | Open issues | Scope |
 | --- | ---: | --- |

@@ -50,3 +50,9 @@ Older clients that omit both fields retain their existing behavior. Opening a fr
 The final POST rechecks fields, relations and policies. A draft never grants permission to write.
 
 Code: `crates/fexu-admin/src/drafts.rs`, handler in `html.rs`. Test: `admin_v018_drafts_inlines_bulk_and_audit`.
+
+## Keyboard retry in Chromium
+
+The [admin relations suite](../tests/browser/admin-relations.spec.js) runs against the disposable SQLite fixture at a 390 × 844 viewport with JavaScript disabled. It submits a short item name, checks focus on the alert, then uses Tab and Enter to follow the error link. Both the shelf selection and create key must survive validation.
+
+Playwright forwards the corrected POST once and checks that the server returned 303. It substitutes 204 for that redirect so Chromium keeps the original form open. Pressing Enter again must return 409. Searching for the generated name must find exactly one item. The 204 is a test simulation. This check covers keyboard navigation and accessible link text. Screen-reader output and physical mobile devices require separate testing.

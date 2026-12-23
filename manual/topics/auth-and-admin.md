@@ -23,6 +23,10 @@ When you add an inline row or use a related-record picker, the admin can keep a 
 
 If the connection drops and a second save returns HTTP 409, check the record list before creating a new entry. The first request may have succeeded. Drafts can also expire after 30 minutes or be removed when the session limit is reached. Opening a new form starts a separate operation. For a new record without a draft, the form includes a hidden key. Correct validation errors in the same form to keep it. Submitting that form twice can create only one record while its audit entry remains. Older forms without a key lack this protection.
 
+### Correct a field with the keyboard
+
+After a validation error, press Tab to reach the field link in the error summary. Press Enter to move to that field. Correct the value and check that the selected relation is still present before saving. If you see HTTP 409 after retrying, return to the item list and search for the name you entered. Check the saved values before opening another form.
+
 For scripts that create admin records, generate one UUIDv4 per intended record and reuse it in the [Idempotency-Key header](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/admin-backend.md#retrying-a-create) on retries. Changing the payload does not reset a used key.
 
 ## Admin language
