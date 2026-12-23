@@ -15,6 +15,8 @@ export FEXU_CSRF_SECRET="$(python3 -c 'import secrets; print(secrets.token_hex(3
 export FEXU_MFA_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 export FEXU_PASSWORD="$(python3 -c 'import secrets; print("Fixture!" + secrets.token_hex(24))')"
 export NO_PROXY=localhost,127.0.0.1
+lan_container=
+lan_network=
 cleanup() {
   local status=$?
   if [[ "$status" -ne 0 ]]; then
@@ -25,6 +27,8 @@ cleanup() {
       awk '/^\[(ERROR|OK|WARN)\] / {print $1, $2}' "$work/check.log" >&2
     fi
   fi
+  if [[ -n "$lan_container" ]]; then docker rm -fv "$lan_container" >/dev/null || true; fi
+  if [[ -n "$lan_network" ]]; then docker network rm "$lan_network" >/dev/null || true; fi
   "${recovery[@]}" down --volumes --remove-orphans || true
   docker image rm "$FEXU_DRILL_IMAGE" >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -183,6 +187,35 @@ if [[ "${FEXU_TEST_HTTPS_BROWSER:-0}" == 1 ]]; then
   node "$root/tests/browser/deployment-admin.cjs" "$browser_home"
   test "$(runtime_sql fexu_test_deploy -c "SELECT count(*) FROM categories WHERE name = 'Proxy browser'")" = 1
   echo "PASS: one category persisted after the HTTPS browser checks"
+
+  # Separate development server on an isolated virtual LAN. The Linux runner
+  # reaches its non-loopback IP directly, without a proxy or published port.
+  lan_network="$(docker network create --internal "$project-lan")"
+  lan_password="Fixture!$(openssl rand -hex 24)"
+  lan_container="$(FEXU_PASSWORD="$lan_password" docker run -d --network "$lan_network" \
+    -e 'DATABASE_URL=sqlite:///tmp/lan.sqlite3?mode=rwc' \
+    -e FEXU_PASSWORD "$FEXU_DRILL_IMAGE" sh -ec '
+      ip="$(hostname -i)"
+      export FEXU_ALLOWED_ORIGINS="http://$ip:8080"
+      fexu migrate up --migrations-dir /home/fexu/migrations
+      fexu admin create-user --email deploy-admin@example.test --staff --superuser
+      unset FEXU_PASSWORD
+      exec myshop
+    ')"
+  lan_ip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$lan_container")"
+  [[ "$lan_ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+  for _ in {1..60}; do
+    if curl --noproxy '*' -fs --max-time 2 "http://$lan_ip:8080/readyz" >/dev/null; then
+      break
+    fi
+    if [[ "$(docker inspect -f '{{.State.Running}}' "$lan_container")" != true ]]; then
+      echo "LAN fixture exited during startup" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  curl --noproxy '*' -fsS --max-time 5 "http://$lan_ip:8080/readyz" >/dev/null
+  FEXU_PASSWORD="$lan_password" node "$root/tests/browser/deployment-admin.cjs" "$browser_home" "$lan_ip"
 fi
 
 check_poll() {

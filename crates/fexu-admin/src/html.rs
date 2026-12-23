@@ -6991,6 +6991,11 @@ async fn form_page(
         }),
     )
     .await;
+    // Direct HTTP on a LAN may lack Fetch Metadata. Preserve the browser's
+    // Origin on native form POSTs without sending referrers to other sites.
+    if !state.auth.as_ref().unwrap().config().cookie_secure {
+        same_origin_document(&mut response);
+    }
     if !feedback.alert.is_empty() {
         *response.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
     }
@@ -12653,7 +12658,7 @@ fn constant_eq(left: &str, right: &str) -> bool {
         == 0
 }
 
-/// The login page submits its actual origin on same-origin POST requests.
+/// Native forms submit their actual origin on same-origin POST requests.
 /// `no-referrer` could make browsers send `Origin: null`. Recovery pages
 /// set their own policy and are not modified here.
 fn same_origin_document(response: &mut Response) {

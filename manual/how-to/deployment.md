@@ -81,6 +81,17 @@ Use an isolated environment with a new database and an empty volume. Keep the or
 
 If a check fails, keep writers stopped and retain the original snapshot. Record the failure and retry with fresh targets. The [Compose exercise](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#database-and-media-restore) uses disposable data. Repeat the checks with your own backup system and permissions.
 
+## Check direct HTTP on a development LAN
+
+Use an isolated network and disposable accounts. HTTP exposes credentials and session cookies to network observers. Keep production behind HTTPS.
+
+1. Choose a reachable server address, for example `192.168.10.20:3000`. Limit access to the test client. Configure `FEXU_ALLOWED_ORIGINS=http://192.168.10.20:3000`. The bind address inside a container can differ from this public URL.
+2. Use development mode with Secure cookies and proxy trust disabled for this HTTP check only. Open the exact URL on a second device with a fresh browser profile. Sign in, create one test record and confirm the redirect stays on that origin.
+3. In developer tools, verify the Host includes the external port and the POST Origin includes the scheme. Use the same address consistently. A different port or alias is a different origin. Check for HTTP 403 on a write from an unlisted origin.
+4. Remove the test account and stop the HTTP listener. Repeat the [HTTPS checks](#verify-the-public-origin-in-a-browser) separately for deployment.
+
+The [automated LAN test](https://github.com/Iam-Sanja/fexu-rs/blob/main/deploy/README.md#direct-http-on-a-virtual-lan) uses a virtual network. It cannot verify your firewall, Wi-Fi isolation or Nginx Proxy Manager configuration.
+
 ## Verify the public origin in a browser
 
 Use a fresh browser profile on an isolated staging system. Open the public HTTPS address through the proxy, sign in and check the session cookie flags in developer tools. Confirm that `Secure` and `HttpOnly` are set. Save one disposable record and verify that the redirect stays on the public origin. Check the saved record before retrying.

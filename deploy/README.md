@@ -32,7 +32,7 @@ container. The framework does not require a fixed private IP. A `*` entry
 trusts nobody. `Host`, `Forwarded` and `X-Forwarded-*` do not become allowed
 origins, and they do not weaken the CSRF check.
 
-The deployment CI scripts exercise a randomly named disposable Compose project, trusted local TLS, runtime role permissions, database outage, graceful app exit and session/volume persistence, plus a separate actual PostgreSQL dump/restore drill. Their results must be checked before claiming acceptance. These are HTTP client tests, not a live NPM or LAN browser test.
+The deployment CI scripts exercise a randomly named disposable Compose project, trusted local TLS, runtime role permissions, database outage, graceful app exit and session/volume persistence, plus a separate actual PostgreSQL dump/restore drill. Their results must be checked before claiming acceptance. The Docker job also runs the Chromium checks below. A live Nginx Proxy Manager installation requires separate verification.
 
 ## HTTPS browser check
 
@@ -48,6 +48,19 @@ The script imports the stack's Caddy CA into a temporary NSS database for Chromi
 1. Sign in at `https://localhost:8443/admin/login` without JavaScript and verify the Secure and HttpOnly session cookie.
 2. Submit the category form from a page served in memory at `https://localhost:9443`. Chromium sends the session cookie and the test supplies valid form proofs. Expect 403. No second port is published.
 3. Submit the original form through Caddy on port 8443. Require `Sec-Fetch-Site: same-origin`. Under `no-referrer`, Chromium can send `Origin: null` for this POST. The check permits that value only with same-origin fetch metadata on the model form. Expect 303, a redirect on the same origin and one matching category in PostgreSQL.
+
+## Direct HTTP on a virtual LAN
+
+The same [browser command](#https-browser-check) starts a separate development instance of Myshop on an internal Docker bridge. Use a Linux host with direct access to Docker bridge addresses. The container uses its own SQLite file, a generated password and a dynamically assigned private IPv4 address. It publishes no ports. The Linux runner connects directly with Chromium, without Caddy or a browser proxy. Cleanup removes the container and network.
+
+| Check | Expected observation |
+| --- | --- |
+| Direct navigation | The peer is the container IP on port 8080. The URL authority and Host are `<ip>:8080`. |
+| Native login | `Origin: http://<ip>:8080` and 303. The development session is HttpOnly without Secure. |
+| Form from an in-memory page on port 8081 | The destination stays on 8080. The browser sends the session and valid proofs but the unlisted Origin returns 403. |
+| Original form | The exact allowed Origin returns 303 and the category appears on the list. |
+
+The virtual LAN covers direct HTTP between separate network namespaces. See the [manual check](../manual/how-to/deployment.md#check-direct-http-on-a-development-lan) for physical devices.
 
 ## Worker outage drill
 
@@ -200,4 +213,4 @@ configuration inspection alone.
 
 The [Chromium drill](#https-browser-check) verifies the HTTPS origin port through Caddy. The [auth policy test](../docs/deployment.md#proxy-trust-and-public-origins) checks how the application handles host and forwarding headers. These tests run separately so proxy header rewriting cannot hide a change in the application policy.
 
-Direct LAN HTTP and a staging Nginx Proxy Manager deployment remain open for #78. Record the browser origin, proxy configuration and observed results without recording cookies or secrets.
+Physical LAN and staging Nginx Proxy Manager checks remain environment-specific. Record the browser origin, proxy configuration and observed results without recording cookies or secrets.
