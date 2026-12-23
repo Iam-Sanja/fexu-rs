@@ -47,7 +47,7 @@ The script imports the stack's Caddy CA into a temporary NSS database for Chromi
 
 1. Sign in at `https://localhost:8443/admin/login` without JavaScript and verify the Secure and HttpOnly session cookie.
 2. Submit the category form from a page served in memory at `https://localhost:9443`. Chromium sends the session cookie and the test supplies valid form proofs. Expect 403. No second port is published.
-3. Submit the original form through Caddy on port 8443. Expect 303, a redirect on the same origin and one matching category in PostgreSQL.
+3. Submit the original form through Caddy on port 8443. Require `Sec-Fetch-Site: same-origin`. Under `no-referrer`, Chromium can send `Origin: null` for this POST. The check permits that value only with same-origin fetch metadata on the model form. Expect 303, a redirect on the same origin and one matching category in PostgreSQL.
 
 ## Worker outage drill
 

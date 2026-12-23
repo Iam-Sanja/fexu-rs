@@ -13,7 +13,18 @@ async function submit(page, button, url, expectedOrigin, status) {
   ]);
   console.log("Admin POST", new URL(url).pathname, response.status());
   const headers = await response.request().allHeaders();
-  assert.equal(headers.origin, expectedOrigin);
+  if (expectedOrigin === origin) {
+    assert.equal(headers["sec-fetch-site"], "same-origin");
+  } else {
+    assert.equal(headers["sec-fetch-site"], "same-site");
+  }
+  // The model page can suppress the Origin under no-referrer. Match the
+  // same-origin Fetch Metadata exception exercised by browser_security.
+  if (url === create && expectedOrigin === origin && headers.origin === "null") {
+    console.log("PASS: null Origin paired with same-origin Fetch Metadata");
+  } else {
+    assert.equal(headers.origin, expectedOrigin);
+  }
   if (url === create) {
     assert.ok(headers.cookie?.includes("fexu_session="), "missing session on form POST");
   }
