@@ -98,7 +98,20 @@ jobs:
         run: bash scripts/ci-install-postgres-client.sh
       - name: Real PostgreSQL backup and restore
         run: bash scripts/test-deployment-backup.sh
+      - name: Install Node for the HTTPS browser check
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install Chromium and certificate tools
+        working-directory: tests/browser
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3-tools
+          npm ci
+          npx playwright install --with-deps chromium
       - name: Compose HTTPS and runtime failure drill
+        env:
+          FEXU_TEST_HTTPS_BROWSER: "1"
         run: bash scripts/test-deployment-compose.sh
 
   rust:

@@ -40,6 +40,10 @@ cargo run -p myshop
 
 The same registered application then speaks PostgreSQL. The handlers remain unchanged. Docker is an optional tool for this server, not the prerequisite for Fexu.
 
+## Browser checks through Caddy
+
+The [HTTPS browser check](../deploy/README.md#https-browser-check) runs native admin forms through the Compose proxy. It checks the origin port independently of the session and CSRF proof, then counts matching records with the runtime database role. Follow the [operator checklist](../manual/how-to/deployment.md#verify-the-public-origin-in-a-browser) for a staging deployment. Direct LAN HTTP and Nginx Proxy Manager require separate verification.
+
 ## Worker outage drill
 
 The [disposable Compose test](../deploy/README.md#worker-outage-drill) runs the worker and deployment CLI against the same PostgreSQL queue. It checks that web readiness stays healthy as evidence from a killed worker expires, then verifies a pending job completes after the worker is recreated. The isolated test has no external mail transport. Follow the [operator procedure](../manual/how-to/deployment.md#rehearse-worker-recovery) with the actual supervisor before rollout.

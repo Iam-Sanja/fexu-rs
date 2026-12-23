@@ -171,6 +171,20 @@ runtime_sql() {
   "${compose[@]}" exec -T -e PGPASSWORD="$FEXU_APP_PASSWORD" db \
     psql -X -qAt -h 127.0.0.1 -U fexu_app -d "$database" -v ON_ERROR_STOP=1 "$@"
 }
+
+if [[ "${FEXU_TEST_HTTPS_BROWSER:-0}" == 1 ]]; then
+  # Trust this project's Caddy CA only in the temporary Chromium home.
+  browser_home="$work/browser"
+  nss="$browser_home/.pki/nssdb"
+  mkdir -p "$nss" "$browser_home/.local/share/pki"
+  ln -s "$nss" "$browser_home/.local/share/pki/nssdb"
+  certutil -N --empty-password -d "sql:$nss"
+  certutil -A -d "sql:$nss" -n compose-ca -t "C,," -i "$work/ca.pem"
+  node "$root/tests/browser/deployment-admin.cjs" "$browser_home"
+  test "$(runtime_sql fexu_test_deploy -c "SELECT count(*) FROM categories WHERE name = 'Proxy browser'")" = 1
+  echo "PASS: one category persisted after the HTTPS browser checks"
+fi
+
 check_poll() {
   local expected=$1 result=0
   "${compose[@]}" run --rm --no-deps -T worker-check >"$work/check.log" 2>&1 || result=$?
