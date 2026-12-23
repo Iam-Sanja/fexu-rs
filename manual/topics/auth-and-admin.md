@@ -27,6 +27,8 @@ If the connection drops and a second save returns HTTP 409, check the record lis
 
 After a validation error, press Tab to reach the field link in the error summary. Press Enter to move to that field. Correct the value and check that the selected relation is still present before saving. If you see HTTP 409 after retrying, return to the item list and search for the name you entered. Check the saved values before opening another form.
 
+For example, if you selected a shelf before correcting an item name, search for the corrected name and verify the shelf on the saved record. The [Chromium regression](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/admin-form-drafts.md#keyboard-retry-in-chromium) exercises this workflow on SQLite and PostgreSQL.
+
 For scripts that create admin records, generate one UUIDv4 per intended record and reuse it in the [Idempotency-Key header](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/admin-backend.md#retrying-a-create) on retries. Changing the payload does not reset a used key.
 
 ## Admin language

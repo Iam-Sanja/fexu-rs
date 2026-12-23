@@ -2,6 +2,7 @@
 
 ## Unreleased — toward v0.3.0
 
+- Run the Chromium admin relation suite on disposable PostgreSQL 16 as well as SQLite. Verify the saved item and shelf in PostgreSQL after retrying a create.
 - Test keyboard recovery in Chromium after a validation error and a withheld redirect. A repeated save must leave one item in the admin list.
 - Protect new admin model forms against duplicate creates and accept an optional `Idempotency-Key` on the admin JSON create endpoint. Reusing the key for the same actor and model returns 409 while the audit entry exists. Keyed creates require audit update access.
 - Consume an admin form draft in the same transaction as the model and inline writes. A rollback preserves the draft. Reusing the same draft after commit returns HTTP 409.

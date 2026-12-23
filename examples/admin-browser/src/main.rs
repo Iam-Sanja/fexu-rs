@@ -1,7 +1,7 @@
 //! Local admin used by the browser acceptance tests.
 //!
-//! The process binds a loopback address, creates one SQLite file, and seeds a
-//! staff account that is not a superuser. myshop stays unchanged.
+//! Use a disposable SQLite file or an empty PostgreSQL database on loopback.
+//! The fixture seeds a staff account without superuser privileges.
 
 use fexu::admin::{AdminRegistry, ModelAdmin};
 use fexu::auth::{AuthService, AuthUser, ObjectPolicy};

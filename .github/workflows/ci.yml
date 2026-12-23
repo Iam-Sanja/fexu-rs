@@ -592,7 +592,7 @@ jobs:
           grep -Fq 'test remote::provider::login_tests::browser::oidc_browser_login ... ok' "$RUNNER_TEMP/oidc-browser.log"
         shell: bash
 
-      - name: Run the fresh-profile admin login test
+      - name: Run fresh-profile Chromium tests on SQLite
         working-directory: tests/browser
         env:
           FEXU_BROWSER_BASE_URL: http://127.0.0.1:4173
@@ -606,7 +606,7 @@ jobs:
           echo $! > /tmp/fexu-browser/server.pid
           for i in $(seq 1 180); do
             if curl -fsS http://127.0.0.1:4173/admin/login >/dev/null && curl -fsS http://127.0.0.1:4174/admin/login >/dev/null; then
-              npx playwright test
+              npx playwright test --forbid-only --reporter=list
               status=$?
               kill "$(cat /tmp/fexu-browser/server.pid)" || true
               kill "$(cat /tmp/fexu-browser/admin.pid)" || true
@@ -618,6 +618,9 @@ jobs:
           cat /tmp/fexu-browser/server.log || true
           cat /tmp/fexu-browser/admin.log || true
           exit 1
+
+      - name: Run admin relations and keyboard retries on disposable PostgreSQL
+        run: bash scripts/test-admin-browser-postgres.sh
 
   msrv:
     needs: format
