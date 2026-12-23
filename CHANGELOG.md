@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Check that rerunning migrations after a 0.2.0 API project upgrade preserves the schema, rows, migration history and catalog migration files on SQLite and PostgreSQL.
+
 - Use `Referrer-Policy: same-origin` on admin model forms when session cookies are configured without Secure. Test native login, wrong-port rejection and saving across an isolated HTTP bridge with Chromium. The Caddy HTTPS test still requires Secure cookies.
 
 - Test authenticated writes with proxy trust enabled and disabled. Host and forwarding headers cannot grant a browser origin, override an explicit Origin through Referer or replace CSRF validation.

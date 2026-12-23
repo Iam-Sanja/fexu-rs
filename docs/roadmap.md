@@ -2,7 +2,7 @@
 
 [Documentation](index.md) · [Capability matrix](django-capability-matrix.md) · [Release process](crates-io-release.md) · [GitHub issues](https://github.com/Iam-Sanja/fexu-rs/issues)
 
-**Updated 2026-12-23. Reviewed baseline `a38de41`.** Fexu remains experimental. Milestones describe scope and carry no release date or production guarantee.
+**Updated 2026-12-23. Reviewed baseline `051d47b`.** Fexu remains experimental. Milestones describe scope and carry no release date or production guarantee.
 
 ## Current releases and version policy
 
@@ -57,7 +57,7 @@ Each workstream needs its own API, security and multi-backend review. The releas
 
 ### Milestone review on 2026-12-23
 
-After [#459](https://github.com/Iam-Sanja/fexu-rs/pull/459) merged, 19 issues remained open. The [keyboard retry](admin-form-drafts.md#keyboard-retry-in-chromium) and admin relation checks for #80 and #93 now run on SQLite and [disposable PostgreSQL](admin-form-drafts.md#run-the-postgresql-browser-check). The [Compose Chromium check](deployment.md#browser-checks-through-caddy) covers login, cookie flags and the origin port for #78 and #93. The [auth policy test](deployment.md#proxy-trust-and-public-origins) separates proxy peer trust from the origin allowlist. The [direct HTTP drill](../deploy/README.md#direct-http-on-a-virtual-lan) covers the remaining #78 scenario on a virtual LAN. Closing #78 leaves nine v0.3.0 issues and 18 overall. Physical network checks, staging proxy acceptance, screen-reader testing and staging recovery (#94) remain separate. Counts exclude pull requests.
+After [#460](https://github.com/Iam-Sanja/fexu-rs/pull/460) merged and #78 closed, nine issues remain in v0.3.0 and 18 overall. The [keyboard retry](admin-form-drafts.md#keyboard-retry-in-chromium) and admin relation checks for #80 and #93 now run on SQLite and [disposable PostgreSQL](admin-form-drafts.md#run-the-postgresql-browser-check). The [Compose Chromium check](deployment.md#browser-checks-through-caddy) covers login, cookie flags and the origin port for #78 and #93. The [auth policy test](deployment.md#proxy-trust-and-public-origins) separates proxy peer trust from the origin allowlist. The [direct HTTP drill](../deploy/README.md#direct-http-on-a-virtual-lan) covers the remaining #78 scenario on a virtual LAN. The [0.2.0 API upgrade gate](release-candidate-0.3.md) for #92 and #93 now requires a second migration run to leave both databases and catalog migration files unchanged. Physical network checks, staging proxy acceptance, screen-reader testing and staging recovery (#94) remain separate. Counts exclude pull requests.
 
 | Milestone | Open issues | Scope |
 | --- | ---: | --- |
