@@ -676,6 +676,49 @@ async fn sqlite_admin_security_crud_and_csrf_bootstrap() {
     .unwrap();
     assert_eq!(crossed.status, 403);
 
+    let key = Uuid::new_v4().to_string();
+    let create = |auth: String, key: &str, body: &str| {
+        call(
+            "POST",
+            "/admin/api/models/admin_products/records".into(),
+            Some(body.to_owned()),
+            format!("{auth}Idempotency-Key: {key}\r\n"),
+        )
+    };
+    let staff = || session(&staff_cookie, &csrf);
+    let valid = r#"{"name":"Once","price_cents":42}"#;
+    let changed = r#"{"name":"Changed","price_cents":29}"#;
+    let bad = create(staff(), "invalid", valid).await.unwrap();
+    assert_eq!(bad.status, 400);
+    let duplicate = format!("{key}\r\nIdempotency-Key: {key}");
+    assert_eq!(
+        create(staff(), &duplicate, valid).await.unwrap().status,
+        400
+    );
+    let forged = session(&staff_cookie, "invalid");
+    assert_eq!(create(forged, &key, valid).await.unwrap().status, 403);
+    assert_eq!(create(staff(), &key, "{}").await.unwrap().status, 422);
+    assert_eq!(create(staff(), &key, valid).await.unwrap().status, 201);
+    assert_eq!(create(staff(), &key, valid).await.unwrap().status, 409);
+    let replay = create(staff(), &key, changed).await.unwrap();
+    assert_eq!(replay.status, 409);
+    assert!(!replay.json.to_string().contains(&key));
+    let root = session(&root_cookie, &root_csrf);
+    let other_actor = create(root.clone(), &key, valid).await.unwrap();
+    assert_eq!(other_actor.status, 201);
+
+    let category = |auth: String| {
+        call(
+            "POST",
+            "/admin/api/models/admin_categories/records".into(),
+            Some(r#"{"name":"Once"}"#.into()),
+            format!("{auth}Idempotency-Key: {key}\r\n"),
+        )
+    };
+    assert_eq!(category(staff()).await.unwrap().status, 403);
+    assert_eq!(category(root.clone()).await.unwrap().status, 201);
+    assert_eq!(category(root).await.unwrap().status, 409);
+
     server.abort();
 }
 

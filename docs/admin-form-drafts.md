@@ -41,7 +41,11 @@ Excluded values are password fields, names containing `password`, `token`, `secr
 
 In the development workspace, the final HTML save checks a supplied `_draft` against the session, user, model, form purpose, record and expiry. Create drafts and edit drafts are distinct. A conditional delete must affect exactly one row inside the save transaction. The database rolls the deletion back with the parent, lines and audit entries on failure. Two requests cannot both commit the same draft.
 
-A stale or malformed draft on an otherwise valid submission returns HTTP 409. Inspect the saved data before starting over. A conflict can also mean the draft expired or belongs to a different operation. A new draft or a form without `_draft` is an independent submission. This mechanism covers final HTML model saves and leaves bulk actions, API clients and external payments unchanged.
+A stale or malformed draft on an otherwise valid submission returns HTTP 409. Inspect the saved data before starting over. A conflict can also mean the draft expired or belongs to a different operation. A new draft starts a separate operation.
+
+For a new model without a draft, the standard form carries a hidden `_create_key`. Rendering the form makes no database write. Validation keeps the key so the user can correct the input. A successful save records the key indirectly in the same transaction as the model and any inline rows. Repeating the create returns HTTP 409 while the audit entry survives. See [create key scope and retention](admin-backend.md#retrying-a-create).
+
+Older clients that omit both fields retain their existing behavior. Opening a fresh form generates a new key. The key does not cover edits, bulk actions or external payments.
 
 The final POST rechecks fields, relations and policies. A draft never grants permission to write.
 

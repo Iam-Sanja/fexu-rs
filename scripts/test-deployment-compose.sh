@@ -331,6 +331,19 @@ python3 "$root/scripts/deployment_order_probe.py" "$work/session" replay
 test "$(order_state fexu_test_deploy)" = '1|2|1|1'
 echo "PASS: one order committed despite a discarded response, replay returned 409"
 
+check_create_key() {
+  python3 "$root/scripts/deployment_order_probe.py" "$work/session" "$1"
+  local totals
+  totals="$(runtime_sql "$2" <<'SQL'
+SELECT count(*), count(*) FILTER (WHERE name IN ('Probe A', 'Probe B'))
+FROM categories WHERE name IN ('Probe A', 'Probe B', 'Probe C');
+SQL
+)"
+  test "$totals" = '1|1'
+}
+check_create_key race fexu_test_deploy
+echo "PASS: concurrent admin creates with one key returned 201 and 409"
+
 # Exercise the real upload route and keep credentials in the private work directory.
 media_probe() {
   python3 - "$root/scripts" "$base" "$work" "$1" <<'PY'
@@ -427,6 +440,8 @@ test "$mount" = "${project}_recovered_media"
 curl --noproxy '*' --cacert "$SSL_CERT_FILE" -fsS --max-time 10 \
   --retry 10 --retry-delay 1 --retry-connrefused "$base/readyz"
 media_probe after
+check_create_key restored fexu_test_recovered
+echo "PASS: restored admin API rejected a changed payload with the same create key"
 python3 "$root/scripts/deployment_order_probe.py" "$work/session" replay
 test "$(order_state fexu_test_recovered)" = '1|2|1|1'
 echo "PASS: restored database rejected draft replay and retained one order with both lines"

@@ -39,6 +39,20 @@ Schema fields include `name`, `label`, `type` (`string`, `integer`, `boolean`, `
 
 List parameters are `page` starting at 1, `page_size` from 1 to 100, `sort`, `dir=desc`, `q` and `filter.{feld}`. Sorting adds the primary key as a tie-breaker. Search uses `LOWER(column) LIKE <bound pattern> ESCAPE '\'`. The placeholder is `?` on SQLite and `$1` on PostgreSQL. `%`, `_` and `\` in the term stay literals. Case folding follows the backend `LOWER` rules documented in [database.md](database.md): SQLite folds ASCII only, so `München` does not match `MÜNCHEN` there.
 
+## Retrying a create
+
+For `POST /admin/api/models/{model}/records`, generate a fresh UUIDv4 per intended record and reuse it across retries. Send it once in lowercase, hyphenated form alongside the usual session and CSRF headers. For example, a request can include
+
+```http
+Idempotency-Key: 542af4ec-1954-47b6-9a9f-79a4d39bf510
+```
+
+- A missing header keeps the existing behavior. A malformed or repeated header returns 400.
+- One successful request returns 201. A rollback releases the key. After commit, another valid request from the same user for the same model returns 409 even across sessions or with a different payload. Inspect the records before deciding to start a new operation. The server does not replay the original response.
+- The [HTML create form](admin-form-drafts.md#retrying-a-save) and JSON endpoint share this scope. Updates, bulk actions and public model APIs are outside it.
+
+The transaction reserves a derived ID in `_fexu_admin_audit` and completes that row with the saved record ID and the usual audit summary. The runtime role needs insert and update access. No schema change is required. Protection lasts while that audit row exists. Pruning history or restoring an earlier snapshot can make a key usable again.
+
 ## List
 
 Staff Superusers only:

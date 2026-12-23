@@ -21,7 +21,9 @@ The CLI prompts for a password. Visit the development server's `/admin` route to
 
 When you add an inline row or use a related-record picker, the admin can keep a draft for your current session. Saving the form consumes that draft. A failed transaction leaves it available for correction while it is still valid.
 
-If the connection drops and a second save returns HTTP 409, check the record list before creating a new entry. The first request may have succeeded. Drafts can also expire after 30 minutes or be removed when the session limit is reached. Opening a new form starts a separate operation. Forms without a draft have no duplicate protection from this check.
+If the connection drops and a second save returns HTTP 409, check the record list before creating a new entry. The first request may have succeeded. Drafts can also expire after 30 minutes or be removed when the session limit is reached. Opening a new form starts a separate operation. For a new record without a draft, the form includes a hidden key. Correct validation errors in the same form to keep it. Submitting that form twice can create only one record while its audit entry remains. Older forms without a key lack this protection.
+
+For scripts that create admin records, generate one UUIDv4 per intended record and reuse it in the [Idempotency-Key header](https://github.com/Iam-Sanja/fexu-rs/blob/main/docs/admin-backend.md#retrying-a-create) on retries. Changing the payload does not reset a used key.
 
 ## Admin language
 

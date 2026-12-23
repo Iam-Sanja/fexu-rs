@@ -46,7 +46,9 @@ The [disposable Compose test](../deploy/README.md#worker-outage-drill) runs the 
 
 ## Interrupted orders
 
-The [Compose drill](../deploy/README.md#interrupted-order-drill) interrupts a Myshop admin form submission between the parent and child writes. CI checks rollback and retries the same [draft](admin-form-drafts.md#retrying-a-save). The client discards the response. Another submission must return 409 and leave the order unchanged, including after restore. A separate [staging rehearsal](../manual/how-to/deployment.md#handle-an-interrupted-order) is still needed for a customer checkout that interacts with payment or inventory services.
+The [Compose drill](../deploy/README.md#interrupted-order-drill) interrupts a Myshop admin form submission between the parent and child writes. CI checks rollback and retries the same [draft](admin-form-drafts.md#retrying-a-save). The client discards the response. Another submission must return 409 and leave the order unchanged, including after restore. The drill also races two [admin API creates](admin-backend.md#retrying-a-create) with a shared key and verifies that the restored audit row still blocks a duplicate.
+
+A separate [staging rehearsal](../manual/how-to/deployment.md#handle-an-interrupted-order) is still needed for a customer checkout that interacts with payment or inventory services.
 
 ## Database and media restore
 

@@ -57,7 +57,9 @@ The [Compose test](../scripts/test-deployment-compose.sh) uses the [HTTPS form p
 4. Send the original form again after rollback and discard the response before reading its status. Verify one order with the two expected products, quantities and prices.
 5. Replay that same form. Require HTTP 409 and unchanged order and line counts. Repeat the check after the paired restore.
 
-This exercises one session-bound draft across rollback and loss of the successful response. Follow the [operator guidance](../manual/how-to/deployment.md#handle-an-interrupted-order) before retrying an ambiguous request.
+The same script sends two concurrent category creates through the [admin API](../docs/admin-backend.md#retrying-a-create) with different names and one key. It requires HTTP 201 and 409 in either order. A third name must return 409 before and after restore. SQL checks that exactly one of the first two names exists and the third is absent.
+
+The order test exercises one session-bound draft across rollback and loss of the successful response. Follow the [operator guidance](../manual/how-to/deployment.md#handle-an-interrupted-order) before retrying an ambiguous request.
 
 ## Database and media restore
 

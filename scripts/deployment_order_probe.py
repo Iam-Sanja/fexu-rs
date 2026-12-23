@@ -1,10 +1,12 @@
-"""Submit the Myshop order form only to the loopback Compose test proxy."""
+"""Submit Myshop admin writes only to the loopback Compose test proxy."""
 
 import argparse
 import http.client
+import json
 import re
 import urllib.parse
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from v012_fullstack_upgrade_lib import HttpClient
@@ -46,6 +48,36 @@ def prepare(client: HttpClient, headers: dict[str, str]) -> bytes:
     return urllib.parse.urlencode(fields).encode()
 
 
+def check_api(session_file: Path, phase: str, headers: dict[str, str]) -> None:
+    key_file = session_file.with_name("category-key")
+    if phase == "race":
+        with key_file.open("x", encoding="ascii") as output:
+            output.write(str(uuid.uuid4()))
+    status, _, reply = HttpClient(BASE).request("GET", "/auth/csrf", headers=headers)
+    if status != 200:
+        raise SystemExit(f"CSRF request returned HTTP {status}")
+    headers.update({
+        "Content-Type": "application/json",
+        "x-csrf-token": json.loads(reply)["csrf_token"],
+        "Idempotency-Key": key_file.read_text(encoding="ascii"),
+    })
+
+    def create(name: str) -> int:
+        status, _, _ = HttpClient(BASE).request(
+            "POST", "/admin/api/models/categories/records", headers=headers,
+            body=json.dumps({"name": name}).encode(),
+        )
+        return status
+
+    if phase == "race":
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = sorted(pool.map(create, ["Probe A", "Probe B"]))
+        if codes != [201, 409]:
+            raise SystemExit(f"concurrent creates returned {codes}")
+    if create("Probe C") != 409:
+        raise SystemExit("admin API accepted a reused create key")
+
+
 def submit(session_file: Path, phase: str) -> None:
     client = HttpClient(BASE)
     session = session_file.read_text(encoding="utf-8").strip()
@@ -55,6 +87,9 @@ def submit(session_file: Path, phase: str) -> None:
         "Referer": BASE + FORM,
         "Content-Type": "application/x-www-form-urlencoded",
     }
+    if phase in ("race", "restored"):
+        check_api(session_file, phase, headers)
+        return
     # Reuse the exact original submission across the crash, retry and restore.
     saved = session_file.with_name("order-form")
     if phase == "interrupt":
@@ -88,6 +123,6 @@ def submit(session_file: Path, phase: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session_file", type=Path)
-    parser.add_argument("phase", choices=("interrupt", "lose-response", "replay"))
+    parser.add_argument("phase", choices=("interrupt", "lose-response", "replay", "race", "restored"))
     args = parser.parse_args()
     submit(args.session_file, args.phase)
