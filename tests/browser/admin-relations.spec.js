@@ -206,3 +206,61 @@ test("bulk deactivation asks for confirmation and a reader cannot apply it", asy
   expect(denied.status()).toBe(403);
   await readerContext.close();
 });
+
+test.describe("keyboard recovery without JavaScript", () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+
+  test("correcting an item and retrying a lost redirect creates one record", async ({ page }) => {
+    await login(page, STAFF);
+    const path = "/admin/models/items/new";
+    await page.goto(path);
+    const name = page.locator("#name");
+    const key = page.locator('input[name="_create_key"]');
+    const original = await key.inputValue();
+    expect(original).toBeTruthy();
+    await expect(page.locator('input[name="_draft"]')).toHaveCount(0);
+
+    await name.fill("ab");
+    await page.locator("#shelf_id").selectOption({ label: "Regal 01" });
+    await name.press("Enter");
+    await expect(page.locator("#admin-alert")).toBeFocused();
+    const link = page.locator('#form-errors a[href="#name"]');
+    await expect(link).toHaveAccessibleName(/too short/i);
+    await expect(key).toHaveValue(original);
+    await expect(page.locator("#shelf_id option:checked")).toHaveText("Regal 01");
+
+    // Tab past the breadcrumbs, then follow the error summary to the invalid field.
+    for (let step = 0; step < 6 && !(await link.evaluate(el => el.matches(":focus"))); step++) {
+      await page.keyboard.press("Tab");
+    }
+    await expect(link).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(name).toBeFocused();
+    const title = "Retry " + Date.now();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.type(title);
+
+    // Commit the real POST but withhold its redirect. A 204 leaves the form open.
+    let upstreamStatus;
+    await page.route("**" + path, async route => {
+      const result = await route.fetch({ maxRedirects: 0 });
+      upstreamStatus = result.status();
+      await route.fulfill({ status: 204 });
+    }, { times: 1 });
+    const post = response => response.request().method() === "POST" &&
+      new URL(response.url()).pathname === path;
+    const first = page.waitForResponse(post);
+    await page.keyboard.press("Enter");
+    expect((await first).status()).toBe(204);
+    expect(upstreamStatus).toBe(303);
+    await expect(key).toHaveValue(original);
+    await expect(name).toHaveValue(title);
+
+    const retry = page.waitForResponse(post);
+    await name.press("Enter");
+    expect((await retry).status()).toBe(409);
+    await page.waitForLoadState();
+    await page.goto("/admin/models/items?q=" + encodeURIComponent(title));
+    await expect(page.getByRole("link", { name: title, exact: true })).toHaveCount(1);
+  });
+});
