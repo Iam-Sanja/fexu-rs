@@ -160,10 +160,13 @@ fi
 check_api_http() {
   echo "Testing $1 API on $backend"
   cargo build --quiet
-  python3 "$repo/scripts/check_api_upgrade_http.py"
+  FEXU_API_TEST_PASSWORD="$api_password" python3 "$repo/scripts/check_api_upgrade_http.py"
 }
 
 if [[ "$baseline" == "0.2.0" ]]; then
+  api_password="$(python3 -c 'import secrets; print("ApiTest1!" + secrets.token_hex(24))')"
+  FEXU_PASSWORD="$api_password" "$old_cli" admin create-user \
+    --email upgrade-api@example.test --staff --superuser
   check_api_http "published 0.2.0"
 fi
 

@@ -1,6 +1,7 @@
 """Exercise the disposable 0.2.0 API binary on Linux before and after upgrade."""
 
 import http.client
+from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
@@ -27,6 +28,43 @@ def check_ping(port: int) -> None:
         client.close()
 
 
+def check_product(port: int, password: str) -> None:
+    product_id = "00000000-0000-0000-0000-0000000007ea"
+    path = f"/api/v1/products/{product_id}"
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        client.request("GET", path)
+        denied = client.getresponse()
+        body = denied.read()
+        if denied.status != 401 or b"published-api-row" in body:
+            raise RuntimeError(f"expected protected product access, got {denied.status}")
+
+        client.request(
+            "POST",
+            "/auth/login",
+            body=json.dumps({"email": "upgrade-api@example.test", "password": password}),
+            headers={"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{port}"},
+        )
+        login = client.getresponse()
+        login.read()
+        cookies = SimpleCookie()
+        for header in login.headers.get_all("Set-Cookie", []):
+            cookies.load(header)
+        session = cookies.get("fexu_session")
+        if login.status != 200 or not session or not session.value:
+            raise RuntimeError(f"API login failed to issue a session (HTTP {login.status})")
+
+        client.request("GET", path, headers={"Cookie": f"fexu_session={session.coded_value}"})
+        result = client.getresponse()
+        if result.status != 200 or result.headers.get_content_type() != "application/json":
+            raise RuntimeError(f"expected product JSON, got HTTP {result.status}")
+        row = json.load(result)
+        if row.get("id") != product_id or row.get("name") != "published-api-row":
+            raise RuntimeError("API did not return the original product UUID and name")
+    finally:
+        client.close()
+
+
 def main() -> None:
     project = Path.cwd()
     package = tomllib.loads(Path("Cargo.toml").read_text())["package"]
@@ -36,6 +74,7 @@ def main() -> None:
     default = b'host = "127.0.0.1"\nport = 3000\n'
     if original.count(default) != 1:
         raise RuntimeError("expected the generated loopback server configuration")
+    password = os.environ.pop("FEXU_API_TEST_PASSWORD")
     env = dict(os.environ, FEXU_CSRF_SECRET=ensure_csrf_key(project))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -53,6 +92,8 @@ def main() -> None:
                     if ready in os.pread(log.fileno(), 65536, 0).splitlines():
                         check_ping(port)
                         print("PASS: GET /api/v1/ping returned HTTP 200 and JSON ok=true")
+                        check_product(port, password)
+                        print("PASS: anonymous GET denied, fresh login read the original product")
                         return
                     time.sleep(0.1)
                 raise RuntimeError("API did not announce the expected loopback listener")
