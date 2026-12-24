@@ -145,9 +145,10 @@ try:
         "SELECT name FROM sqlite_master WHERE type='table' AND name='products'"
     ).fetchone()
     assert product, "published CLI did not migrate products"
+    # Match the SQLite driver's binary UUID binding for primary-key lookups.
     connection.execute(
         'INSERT INTO "products" ("id", "name") VALUES (?, ?)',
-        (str(uuid.UUID(int=2026)), "published-api-row"),
+        (uuid.UUID(int=2026).bytes, "published-api-row"),
     )
     connection.commit()
     assert connection.execute('SELECT COUNT(*) FROM "products"').fetchone()[0] == 1
@@ -160,10 +161,13 @@ fi
 check_api_http() {
   echo "Testing $1 API on $backend"
   cargo build --quiet
-  python3 "$repo/scripts/check_api_upgrade_http.py"
+  FEXU_API_TEST_PASSWORD="$api_password" python3 "$repo/scripts/check_api_upgrade_http.py"
 }
 
 if [[ "$baseline" == "0.2.0" ]]; then
+  api_password="$(python3 -c 'import secrets; print("ApiTest1!" + secrets.token_hex(24))')"
+  FEXU_PASSWORD="$api_password" "$old_cli" admin create-user \
+    --email upgrade-api@example.test --staff --superuser
   check_api_http "published 0.2.0"
 fi
 
@@ -323,13 +327,14 @@ else
 from pathlib import Path
 import sqlite3
 import sys
+import uuid
 
 db, migrations = sys.argv[1:]
 connection = sqlite3.connect(db)
 try:
     row = connection.execute(
-        'SELECT "name" FROM "products" WHERE "name" = ?',
-        ("published-api-row",),
+        'SELECT "name" FROM "products" WHERE "id" = ?',
+        (uuid.UUID(int=2026).bytes,),
     ).fetchone()
     assert row == ("published-api-row",), f"historic product row lost: {row}"
     assert connection.execute("PRAGMA quick_check").fetchone()[0] == "ok"

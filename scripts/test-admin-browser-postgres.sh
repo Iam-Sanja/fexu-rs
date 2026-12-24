@@ -18,10 +18,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
+image=postgres:16
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+  if command -v timeout >/dev/null; then
+    bash "$root/scripts/ci-pull-image.sh" "$image"
+  else
+    # Keep local runs working on systems without GNU timeout.
+    docker pull "$image"
+  fi
+fi
+
 POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export POSTGRES_PASSWORD
-container="$(docker run -d -e POSTGRES_PASSWORD -e POSTGRES_DB=fexu_test_browser \
-  -p 127.0.0.1::5432 postgres:16)"
+container="$(docker run --pull=never -d -e POSTGRES_PASSWORD -e POSTGRES_DB=fexu_test_browser \
+  -p 127.0.0.1::5432 "$image")"
 port="$(docker port "$container" 5432/tcp)"
 [[ "$port" =~ ^127\.0\.0\.1:[0-9]+$ ]]
 for attempt in {1..60}; do

@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Test anonymous denial and authenticated product reads before and after upgrading a generated 0.2.0 API project on SQLite and PostgreSQL.
+
 - Exercise the generated API ping route before and after the 0.2.0 source upgrade on SQLite and PostgreSQL.
 
 - Check that rerunning migrations after a 0.2.0 API project upgrade preserves the schema, rows, migration history and catalog migration files on SQLite and PostgreSQL.
