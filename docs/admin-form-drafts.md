@@ -66,6 +66,8 @@ From the repository root with Rust, Node.js, Docker, curl and OpenSSL installed,
 bash scripts/test-admin-browser-postgres.sh
 ```
 
-The [script](../scripts/test-admin-browser-postgres.sh) starts a fresh PostgreSQL container on a random loopback port and the admin fixture on `127.0.0.1:4175`. It supplies its own database URL. Leave that port free. Only the Playwright `admin-relations` project runs in this step. It covers scoped pickers, relations, invalid input, inlines, bulk permissions and the keyboard retry. A final SQL check requires exactly one retry item linked to Regal 01. The script stops the server and removes its container and anonymous volume on exit.
+The [script](../scripts/test-admin-browser-postgres.sh) reuses a local `postgres:16` image. If it is missing, CI uses the [download helper](../scripts/ci-pull-image.sh) for up to three attempts of 90 seconds each. Machines without `timeout` try one pull. A failed download stops the run. Container startup and test failures are never retried.
+
+The script starts a fresh PostgreSQL container on a random loopback port and the admin fixture on `127.0.0.1:4175`. It supplies its own database URL. Leave that port free. Only the Playwright `admin-relations` project runs in this step. It covers scoped pickers, relations, invalid input, inlines, bulk permissions and the keyboard retry. A final SQL check requires exactly one retry item linked to Regal 01. The script stops the server and removes its container and anonymous volume on exit.
 
 This is local HTTP coverage. A reverse proxy, real screen reader and mobile hardware require separate checks.
