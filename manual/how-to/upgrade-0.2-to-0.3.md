@@ -24,7 +24,8 @@ Expect HTTP 200 and a JSON object with `"ok": true` both times. Then verify a pr
 1. Choose a known product in the isolated copy. Record its UUID and name before changing dependencies.
 2. With no cookies, request `GET /api/v1/products/{id}` using that UUID. Expect HTTP 401 and no product name.
 3. Sign in through `POST /auth/login` with the isolated account and a matching Origin. Keep the session cookie in your HTTP client and repeat the GET. Expect HTTP 200 and the same UUID and name.
-4. After the upgrade, start with an empty cookie jar and repeat steps 2 and 3. Investigate any changed permission or missing row before proceeding.
+4. Keep that session in the client. After the upgrade, repeat step 2 in a separate client with no cookies.
+5. Before signing in again, use the original session to request the same product. Expect HTTP 200 and the original UUID and name. Then repeat step 3 in the second client to check fresh login independently. Investigate any unexpected denial or changed record before proceeding.
 
 The CI example uses a disposable superuser. Check your application's normal roles separately.
 
@@ -66,6 +67,7 @@ On the isolated API project, run `fexu migrate plan` after the upgrade. If it re
 
 ## What CI has verified
 
+- [PR #463](https://github.com/Iam-Sanja/fexu-rs/pull/463) verified anonymous denial and a fresh authenticated product read on both versions and both databases.
 - [PR #462](https://github.com/Iam-Sanja/fexu-rs/pull/462) verified the ping response before and after the API upgrade and a second migration run on both databases.
 
 - [PR #364](https://github.com/Iam-Sanja/fexu-rs/pull/364) and [PR #365](https://github.com/Iam-Sanja/fexu-rs/pull/365) exercised the published 0.2.0 **API** template on SQLite and PostgreSQL. Read-only planning preserved the fixture, and a new migration retained the original row and migration.

@@ -1,5 +1,6 @@
 """Exercise the disposable 0.2.0 API binary on Linux before and after upgrade."""
 
+import argparse
 import http.client
 from http.cookies import SimpleCookie
 import json
@@ -28,7 +29,17 @@ def check_ping(port: int) -> None:
         client.close()
 
 
-def check_product(port: int, password: str) -> None:
+def read_product(client: http.client.HTTPConnection, path: str, product_id: str, cookie: str) -> None:
+    client.request("GET", path, headers={"Cookie": f"fexu_session={cookie}"})
+    result = client.getresponse()
+    if result.status != 200 or result.headers.get_content_type() != "application/json":
+        raise RuntimeError(f"expected product JSON, got HTTP {result.status}")
+    row = json.load(result)
+    if row.get("id") != product_id or row.get("name") != "published-api-row":
+        raise RuntimeError("API did not return the original product UUID and name")
+
+
+def check_product(port: int, password: str, previous: str | None) -> str:
     product_id = "00000000-0000-0000-0000-0000000007ea"
     path = f"/api/v1/products/{product_id}"
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -38,6 +49,11 @@ def check_product(port: int, password: str) -> None:
         body = denied.read()
         if denied.status != 401 or b"published-api-row" in body:
             raise RuntimeError(f"expected protected product access, got {denied.status}")
+
+        # A fresh login must not mask a lost session during the upgrade.
+        if previous is not None:
+            read_product(client, path, product_id, previous)
+            print("PASS: original 0.2.0 session read the upgraded product")
 
         client.request(
             "POST",
@@ -54,18 +70,24 @@ def check_product(port: int, password: str) -> None:
         if login.status != 200 or not session or not session.value:
             raise RuntimeError(f"API login failed to issue a session (HTTP {login.status})")
 
-        client.request("GET", path, headers={"Cookie": f"fexu_session={session.coded_value}"})
-        result = client.getresponse()
-        if result.status != 200 or result.headers.get_content_type() != "application/json":
-            raise RuntimeError(f"expected product JSON, got HTTP {result.status}")
-        row = json.load(result)
-        if row.get("id") != product_id or row.get("name") != "published-api-row":
-            raise RuntimeError("API did not return the original product UUID and name")
+        read_product(client, path, product_id, session.coded_value)
+        return session.coded_value
     finally:
         client.close()
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("phase", choices=("published", "upgraded"))
+    parser.add_argument("session_file", type=Path)
+    args = parser.parse_args()
+    previous = None
+    if args.phase == "upgraded":
+        previous = args.session_file.read_text(encoding="ascii")
+        args.session_file.unlink()
+        if not previous:
+            raise RuntimeError("missing published API session")
+
     project = Path.cwd()
     package = tomllib.loads(Path("Cargo.toml").read_text())["package"]
     binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug" / package["default-run"]
@@ -92,7 +114,11 @@ def main() -> None:
                     if ready in os.pread(log.fileno(), 65536, 0).splitlines():
                         check_ping(port)
                         print("PASS: GET /api/v1/ping returned HTTP 200 and JSON ok=true")
-                        check_product(port, password)
+                        cookie = check_product(port, password, previous)
+                        if args.phase == "published":
+                            fd = os.open(args.session_file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                            with os.fdopen(fd, "w", encoding="ascii") as output:
+                                output.write(cookie)
                         print("PASS: anonymous GET denied, fresh login read the original product")
                         return
                     time.sleep(0.1)
