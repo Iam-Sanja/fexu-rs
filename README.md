@@ -144,7 +144,7 @@ Typical generated **fullstack** project: `fexu.toml`, `Cargo.toml`, `apps/*/mode
 
 ## Upgrade from 0.1.2
 
-Already on 0.2.0? See [Preparing to upgrade from 0.2.0 to 0.3.0](manual/how-to/upgrade-0.2-to-0.3.md) for the unreleased source rehearsal. The API upgrade test runs `fexu migrate up` twice on SQLite and PostgreSQL to catch changes after the plan is already clear. Before and after the upgrade, it checks `/api/v1/ping`, expects HTTP 401 for an anonymous product request, then signs in and reads the original product by UUID.
+Already on 0.2.0? See [Preparing to upgrade from 0.2.0 to 0.3.0](manual/how-to/upgrade-0.2-to-0.3.md) for the unreleased source rehearsal. The API upgrade test runs `fexu migrate up` twice on SQLite and PostgreSQL to catch changes after the plan is already clear. Before and after the upgrade, it checks `/api/v1/ping`, expects HTTP 401 for an anonymous product request, then signs in and reads the original product by UUID. The upgraded API must also return that product with the original 0.2.0 session before a new login.
 
 Published **0.1.2** consumers need explicit source edits; `fexu upgrade` reports drift but does **not** fully rewrite application Rust or databases. Proven paths: published CLI → current checkout on disposable SQLite/PostgreSQL (see acceptance scripts and [upgrade guide](manual/how-to/upgrade-0.1.2-to-0.2.md)). Backup before migrating production data.
 

@@ -2,6 +2,8 @@
 
 ## Unreleased — toward v0.3.0
 
+- Check that the original 0.2.0 API session can still read the seeded product after upgrading on SQLite and PostgreSQL.
+
 - Test anonymous denial and authenticated product reads before and after upgrading a generated 0.2.0 API project on SQLite and PostgreSQL.
 
 - Exercise the generated API ping route before and after the 0.2.0 source upgrade on SQLite and PostgreSQL.
